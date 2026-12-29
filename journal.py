@@ -50,26 +50,35 @@ def private_home(root):
         return False
     script = """
 $ErrorActionPreference = 'Stop'
-$me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+$me = $identity.User.Value
+$principal = [Security.Principal.WindowsPrincipal]::new($identity)
+$admin = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 $sid = [Security.Principal.SecurityIdentifier]
 $acl = Get-Acl -LiteralPath $env:VESQ_STORE_CHECK
-if ($acl.GetOwner($sid).Value -ne $me) { exit 1 }
+$owner = $acl.GetOwner($sid).Value
+# An elevated token can create directories owned by BUILTIN Administrators.
+if (($owner -ne $me) -and !(($owner -eq 'S-1-5-32-544') -and $admin)) { exit 11 }
 $owned = $false
 foreach ($rule in $acl.GetAccessRules($true, $true, $sid)) {
   if ($rule.AccessControlType -eq 'Allow') {
     $id = $rule.IdentityReference.Value
-    if ($id -notin @($me, 'S-1-5-18', 'S-1-5-32-544')) { exit 1 }
+    if ($id -notin @($me, 'S-1-5-18', 'S-1-5-32-544')) { exit 12 }
     if ($id -eq $me) { $owned = $true }
   }
 }
-if (!$owned) { exit 1 }
+if (!$owned) { exit 13 }
 exit 0
 """
     exe = os.path.join(os.environ["SystemRoot"],"System32","WindowsPowerShell","v1.0","powershell.exe")
     result = subprocess.run([exe,"-NonInteractive","-NoProfile","-Command",script],
                             env=dict(os.environ,VESQ_STORE_CHECK=str(root.absolute())),
                             stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=10)
-    return result.returncode==0
+    if result.returncode:
+        reason = {11:"untrusted store owner",12:"store grants another account access",
+                  13:"store missing user access"}.get(result.returncode,"store ACL check failed")
+        raise ValueError(reason)
+    return True
 
 
 class Journal:
