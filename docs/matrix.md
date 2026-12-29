@@ -1,0 +1,36 @@
+# Acceptance matrix · NO-GO
+
+The baseline is the immutable [NOCA source and issue review](reference.md). Each reference below points to that commit or to a Vesqaryn extension. [Recorded output](checks.txt) is from sh check.sh on the Intel host. Verified applies only to the narrow assertion in a row. Partial means there is executable code but a broader criterion remains open. Untested means no qualifying live result. Unsupported means no implementation.
+
+|Stage and basis|Implementation and dependency|Acceptance and evidence|Status and gap|
+|---|---|---|---|
+|1 [Operator][cli]|[CLI](../v.py), Python|[test_cli](../tests/test_channel.py) persists a plan across processes, rotates a paused approval, checks redacted events and full result|Verified for compact JSON lifecycle. Separate human text formatting absent|
+|1 [Inspection][cli]|list, tui, doctor|Open two shells with one home. Pause a task and see state change in one refresh|Untested interactive view|
+|1 [Planning][agent]|[Schema](../planner.py), graphlib|[test_dependencies_and_limits](../tests/test_journal.py) rejects cycles, duplicates, missing edges, over-budget steps and denied capabilities|Verified for these rejection paths|
+|1 [Scheduling][agent]|[Journal](../journal.py), SQLite and flock|[test_conflicts_and_parallel_reads](../tests/test_journal.py) checks batches of two then one and serialized writes|Verified within one store. Separate homes cannot share a target safely|
+|1 [Assessment][agent]|[Local executor](../target.py)|[test_real_write_read_and_system](../tests/test_journal.py) checks platform, exact read-back, duplicate refusal and no overwrite|Verified for local operations. No general visual assessor|
+|1 [Questions and revisions][agent]|[Task control](../journal.py)|[test_question and correction test](../tests/test_journal.py) retain answer, preserve prior evidence, reject stale config and arguments|Partial. Answers do not drive automatic replanning|
+|1 [Durability][controllers]|[Journal](../journal.py)|[Crash test](../tests/test_journal.py) exits a real process after commit, then expects one dispatch, one row and uncertain state|Verified for a local write. Target restart and distributed reconciliation untested|
+|2 [Provider routing][arch]|[Planner](../planner.py), compatible HTTP server|[test_live_model](../tests/test_channel.py) must execute one host-only plan on each provider. Reject malformed plans and hallucinated success|Partial. Local connection blocked, no paid provider tested. No managed gateway or separate safety service|
+|2 [Direct control][arch]|[Lite](../v.py)|Run lite system with info. Match local machine type in evidence|Verified on x86_64. No remote Lite API|
+|2 [Controller protocol][controllers]|[Private child](../channel.py), socketpair|[test_negative_wire and test_child](../tests/test_channel.py) reject bad token/version, run discovery and deny nested scope|Partial. One-shot v1 local channel, no HTTPS daemon, remote lifecycle or persistent sandbox|
+|2 [Skills and MCP][agent]|[Extensions](../extensions.py)|[Scope and echo tests](../tests/test_extensions.py) require tool allowlist, exact arguments and observed echo|Partial. Live echo skipped. No SSE or dynamic skill packages|
+|2 [Terminal][guard]|[Docker runner](../extensions.py), digest-pinned Linux image|[Process and boundary tests](../tests/test_extensions.py) check exit, streams, timeout, cancellation, allowed write, traversal and symlink rejection|Partial. Stream tests passed. Container boundary skipped. No host fallback or shared shell|
+|3 [Intel target][mac]|[Build](../native/build.sh), Swift and Apple frameworks|[Native tests](../native/test.sh) require both Mach-O x86_64 binaries and valid plist|Verified compilation on one machine. No installer validation|
+|3 [Desktop][controllers]|[Swift](../native/Desktop.swift), Aqua|[Negative checks](checks.txt) refuse missing context, invalid op and malformed input. Repeat locked, unlocked and after revocation|Partial. inactive_or_locked observed, no intentional lock transition tested|
+|3 [Display and input][controllers]|[ScreenCaptureKit and CGEvent](../native/Desktop.swift)|Capture two differently scaled displays, move, drag, scroll, click, enter text, verify each with fresh image and check manual takeover|Untested. Capture via raw helper only. Focus fingerprint incomplete, no takeover guarantee|
+|3 [Chrome][browser]|[CDP](../browser.mjs), Node 24|[Browser tests](../tests/browser.test.mjs) reject unsafe endpoints and selectors. Live test requires open, read, fill, click, stale rejection, scroll, navigation and close|Partial. Live test skipped. Dedicated profile only, no Safari or personal session qualification|
+|3 [Transfer][agent]|File and download management|Require explicit destination, overwrite rejection, digest and cleanup on interrupted upload/download|Unsupported. Keep downloads disabled|
+|4 [Speech extension](../MASTER_PROMPT.md)|[Voice](../native/Voice.swift), Apple Speech|Deny permission, verify typed path. Enable and watch menu bar, background the app, revoke, verify capture closes and no task auto-starts|Untested. Locale-dependent on-device recognition only|
+|4 [Correction extension](../MASTER_PROMPT.md)|[Voice](../native/Voice.swift) and journal|During pending browser approval dictate a replacement, confirm it, reject old challenge, verify new page and zero old effects|Untested. No end-to-end speech/browser run or automatic in-flight correction|
+|4 [Interruption extension](../MASTER_PROMPT.md)|Spoken controls, playback, automatic takeover|Noise, accents, silence, dropped input, repeat stop, barge-in and manual intervention must never authorize a task or leave buttons held|Unsupported beyond visible buttons and draft review. No independent VAD, TTS or spoken emergency stop|
+|5 [Performance](../bench.py)|[25-sample run](checks.txt)|Local preview targets p95 below 1.5 s for doctor and 100 ms for warm host task|Verified on recorded run only. No network, voice, model or comparative NOCA latency data|
+|5 [Release](operations.md)|CI and operator procedure|Fresh install, signed/notarized binaries, rollback, permission/privacy review, clean uninstall and all live rows must pass|Unsupported distribution. Source preview only|
+
+[cli]: https://github.com/NVIDIA/NOCA/blob/0807956d52a0da2664259973ceb5d1e9122dd00f/docs/cli/README.md
+[agent]: https://github.com/NVIDIA/NOCA/blob/0807956d52a0da2664259973ceb5d1e9122dd00f/agent/docs/architecture.md
+[controllers]: https://github.com/NVIDIA/NOCA/blob/0807956d52a0da2664259973ceb5d1e9122dd00f/docs/controllers.md
+[arch]: https://github.com/NVIDIA/NOCA/blob/0807956d52a0da2664259973ceb5d1e9122dd00f/docs/architecture.md
+[guard]: https://github.com/NVIDIA/NOCA/blob/0807956d52a0da2664259973ceb5d1e9122dd00f/agent/src/noca_agent/_write_guard.py
+[mac]: https://github.com/NVIDIA/NOCA/blob/0807956d52a0da2664259973ceb5d1e9122dd00f/controllers/README.md
+[browser]: https://github.com/NVIDIA/NOCA/blob/0807956d52a0da2664259973ceb5d1e9122dd00f/controllers/docs/browser.md
