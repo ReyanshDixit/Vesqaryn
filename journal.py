@@ -50,12 +50,13 @@ def private_home(root):
         return False
     script = """
 $ErrorActionPreference = 'Stop'
-$identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+try {
+$identity = [System.Security.Principal.WindowsIdentity]::GetCurrent()
 $me = $identity.User.Value
 $principal = [Security.Principal.WindowsPrincipal]::new($identity)
 $admin = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 $sid = [Security.Principal.SecurityIdentifier]
-$acl = Get-Acl -LiteralPath $env:VESQ_STORE_CHECK
+$acl = [System.IO.Directory]::GetAccessControl($env:VESQ_STORE_CHECK)
 $owner = $acl.GetOwner($sid).Value
 # An elevated token can create directories owned by BUILTIN Administrators.
 if (($owner -ne $me) -and !(($owner -eq 'S-1-5-32-544') -and $admin)) { exit 11 }
@@ -68,15 +69,23 @@ foreach ($rule in $acl.GetAccessRules($true, $true, $sid)) {
   }
 }
 if (!$owned) { exit 13 }
+} catch {
+  [Console]::Error.WriteLine($_.Exception.GetType().Name + ' line ' + $_.InvocationInfo.ScriptLineNumber)
+  exit 14
+}
 exit 0
 """
     exe = os.path.join(os.environ["SystemRoot"],"System32","WindowsPowerShell","v1.0","powershell.exe")
     result = subprocess.run([exe,"-NonInteractive","-NoProfile","-Command",script],
                             env=dict(os.environ,VESQ_STORE_CHECK=str(root.absolute())),
-                            stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=10)
+                            stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,timeout=10)
     if result.returncode:
         reason = {11:"untrusted store owner",12:"store grants another account access",
                   13:"store missing user access"}.get(result.returncode,"store ACL check failed")
+        if result.returncode==14:
+            diagnostic = result.stderr.decode("ascii","ignore").strip().split()
+            if len(diagnostic)==3 and diagnostic[0].isalpha() and diagnostic[-1].isdigit():
+                reason += " " + " ".join(diagnostic)
         raise ValueError(reason)
     return True
 

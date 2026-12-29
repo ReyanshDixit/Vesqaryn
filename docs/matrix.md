@@ -51,3 +51,7 @@ The baseline is the immutable [NOCA source and issue review](reference.md). Each
 [guard]: https://github.com/NVIDIA/NOCA/blob/0807956d52a0da2664259973ceb5d1e9122dd00f/agent/src/noca_agent/_write_guard.py
 [mac]: https://github.com/NVIDIA/NOCA/blob/0807956d52a0da2664259973ceb5d1e9122dd00f/controllers/README.md
 [browser]: https://github.com/NVIDIA/NOCA/blob/0807956d52a0da2664259973ceb5d1e9122dd00f/controllers/docs/browser.md
+
+### Hosted evidence after the local run
+
+On [9b37e44](https://github.com/ReyanshDixit/Vesqaryn/actions/runs/52604853191), [Linux](https://github.com/ReyanshDixit/Vesqaryn/actions/runs/52604853191/job/162779946211) passed all three Node tests against a fresh headless Chrome instance, including a local page, selector-free controls, blocked password and purchase actions, stale observations, navigation and cleanup. The [macOS arm64 job](https://github.com/ReyanshDixit/Vesqaryn/actions/runs/52604853191/job/162779907356) built both binaries and ran refusal checks. [Windows](https://github.com/ReyanshDixit/Vesqaryn/actions/runs/52604853191/job/162779840647) failed private store validation. The [first Windows repair](https://github.com/ReyanshDixit/Vesqaryn/actions/runs/52605217010/job/162781069367) also failed. Check the current commit's workflow for subsequent results. These runner tests do not cover real accounts or live desktop control.
