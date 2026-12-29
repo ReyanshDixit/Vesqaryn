@@ -1,0 +1,9 @@
+{
+  "disposable_target": true,
+  "apps": {"editor": "/System/Applications/TextEdit.app"},
+  "deny": ["terminal", "mcp", "skill"],
+  "steps": 8,
+  "seconds": 300,
+  "workers": 2,
+  "tokens": 1024
+}

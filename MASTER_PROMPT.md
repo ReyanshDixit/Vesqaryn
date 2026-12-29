@@ -1,6 +1,6 @@
 # Vesqaryn engineering mandate
 
-Build a local-first Intel Mac computer agent. Preserve MIT access, no account requirement, no subscription, no telemetry and no cumulative request quota. Keep safety controls independent of billing. NVIDIA NOCA v0.0.2 at 0807956d52a0da2664259973ceb5d1e9122dd00f is a comparison target. Reconcile [source inventory](docs/reference.md) with [acceptance matrix](docs/matrix.md) before changing scope.
+Build a local-first computer agent targeting macOS, Linux and Windows. Qualify each platform independently, including Intel and Apple Silicon Macs. Preserve MIT access, no account requirement, no subscription, no telemetry and no cumulative request quota. Keep safety controls independent of billing. NVIDIA NOCA v0.0.2 at 0807956d52a0da2664259973ceb5d1e9122dd00f is a comparison target. Reconcile [source inventory](docs/reference.md) with [acceptance matrix](docs/matrix.md) before changing scope.
 
 ## Execution contract
 

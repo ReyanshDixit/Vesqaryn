@@ -1,10 +1,21 @@
 # Vesqaryn
 
-A local-first computer agent for Intel macOS. Inspect a proposed action, approve its exact arguments and see what evidence came back. Bring your own model or run an explicit plan entirely offline.
+A local-first computer agent targeting macOS, Linux and Windows. Launch a configured app, inspect a browser tab or review a model's next desktop action. Run explicit plans offline or select your own OpenAI-compatible model.
 
-**Engineering preview · Production NO-GO** · [Test record](docs/checks.txt) · [Feature matrix](docs/matrix.md) · [Design](docs/architecture.md) · [Engineering mandate](MASTER_PROMPT.md)
+**Engineering preview · Production NO-GO** · [Test record](docs/platform-checks.txt) · [Feature matrix](docs/matrix.md) · [Design](docs/architecture.md) · [Engineering mandate](MASTER_PROMPT.md)
 
-Vesqaryn is independent of NVIDIA. [NVIDIA NOCA v0.0.2](docs/reference.md) is the pinned engineering reference. The tested path covers local task execution and recovery. Desktop input, browser automation, terminal isolation, live inference and speech are not qualified for real accounts.
+Vesqaryn is independent of NVIDIA. [NVIDIA NOCA v0.0.2](docs/reference.md) is the pinned engineering reference. The local suite exercises the task lifecycle, provider decoding, permissions policy and context binding. Desktop input, browser automation, terminal isolation, live inference and speech are not qualified for real accounts.
+
+## Pick a workflow
+
+|Goal|Start here|
+|---|---|
+|Run immediately without a model|[Offline plan](#run-the-offline-path)|
+|Choose Ollama, NVIDIA or another endpoint|[Provider setup](docs/providers.md)|
+|Observe, act and recheck a target|[Supervised desktop and browser guide](docs/agent.md)|
+|Compare actual platform support|[Platform requirements](docs/platforms.md) and [acceptance matrix](docs/matrix.md)|
+
+The Intel and arm64 macOS binaries both compile. Linux X11 and Windows are experimental adapter targets. No universal desktop compatibility claim. [Review the source comparison](docs/reference.md).
 
 ## Run the offline path
 
@@ -44,9 +55,23 @@ ollama pull qwen3:0.6b
 python3 v.py start 'Report host system info with only one system info step'
 ```
 
-The model proposes a DAG. Inspect it with result before run. Invalid JSON, unsupported actions and unavailable endpoints fail. Small models can fail even simple instructions. Only the original goal goes to the planner along with a fixed schema. The model never receives browser output automatically. For a correction provide the remaining work explicitly. There is no continuous visual reasoning loop.
+The model proposes a DAG. Inspect it with result before run. Invalid JSON, unsupported actions and unavailable endpoints fail. Small models can fail even simple instructions. The start command sends the instruction, app aliases and schema. The agent command supports repeated observations with separate confirmation before each provider request. Desktop PNG sharing requires --screen and a vision-enabled provider. The exact instruction "Report my system information" now uses a deterministic local plan. Use run TASK to execute that plan.
 
-Copy [config.json](examples/config.json) into the private store as config.json after doctor initializes it. Edit alias and the matching base and model. Use a base ending in /v1 for servers exposing /v1/chat/completions. For hosted inference replace the example domain, explicitly enable allow_remote and set the named environment variable outside the repository. Only HTTPS accepts keys. The config example denies terminal and MCP, including nested skills. Never inline secrets. Inspect with python3 v.py config.
+For NVIDIA, select a catalog model and load the key through your shell. This example uses zsh on macOS.
+
+```zsh
+read -rs 'NVIDIA_API_KEY?NVIDIA API key: '
+export NVIDIA_API_KEY
+python3 v.py provider nvidia nvidia/nemotron-3-nano-30b-a3b
+python3 v.py provider list
+python3 v.py start 'Use a single system info step to report my host OS'
+unset NVIDIA_API_KEY
+python3 v.py provider use local
+```
+
+Choose an available model from [NVIDIA](https://build.nvidia.com/). The example is for text planning. No credential is needed for the offline path. The agent does not provide third-party credits.
+
+For a fresh store only, copy [config.json](examples/config.json) into the private store as config.json after doctor initializes it. Edit alias and the matching base and model. Use a base ending in /v1 for servers exposing /v1/chat/completions. For hosted inference replace the example domain, explicitly enable allow_remote and set the named environment variable outside the repository. Only HTTPS accepts keys. The config example denies terminal and MCP, including nested skills. Never inline secrets. Inspect with python3 v.py config.
 
 MIT licensed. No subscription, credit meter, daily cap or application quota. Each plan has operator-configured safety budgets for steps, workers, elapsed seconds and requested completion tokens. One planning request per natural language start or replan. No automatic retries. Providers may ignore token parameters, limit access, retain prompts or charge. Local inference consumes CPU, RAM, disk, bandwidth for model downloads and electricity. Docker Desktop licensing may depend on organization. No GPU is needed for the offline plan.
 
@@ -57,4 +82,4 @@ Use python3 v.py --help and put --json before the command for compact output. Hu
 - respond TASK TEXT records a question answer. It does not rewrite downstream steps. Use replan TASK @file.json or a new instruction to change actions.
 - resolve TASK confirmed requires manual inspection of a review result. Confirm only observed outcomes. For uncertain work, inspect independently and use resolve TASK abandon before explicitly replanning. Never rerun an uncertain submission.
 - lite KIND JSON creates a one-step task with the same approval policy. Try lite desktop '{"op":"health"}' after building. Use [desktop and voice](native/README.md), [CDP](docs/browser.md) and [skills, terminal and MCP](docs/extensions.md) only on disposable targets. Browser and desktop mutations require disposable_target set to true in config. Direct helper calls bypass operator safeguards.
-- [Build, test, troubleshoot and remove](docs/operations.md). A green offline CI run does not authorize a release.
+- [Build, test, troubleshoot and remove](docs/operations.md). A green contract CI run does not authorize a release.

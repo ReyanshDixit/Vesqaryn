@@ -3,7 +3,7 @@ set -eu
 cd "$(dirname "$0")"
 for binary in desktop Vesqaryn.app/Contents/MacOS/Voice; do
     test -x "$binary"
-    file "$binary" | grep 'Mach-O 64-bit executable x86_64'
+    file "$binary" | grep "Mach-O 64-bit executable $(uname -m)"
 done
 plutil -lint Info.plist
 echo '{"op":"click","x":1,"y":1}' | ./desktop | grep observation_required

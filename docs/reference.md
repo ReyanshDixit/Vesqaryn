@@ -21,3 +21,12 @@ Comparison target [NVIDIA NOCA v0.0.2](https://github.com/NVIDIA/NOCA/releases/t
 ## Issue triage
 
 [Open issue search](https://github.com/NVIDIA/NOCA/issues?q=is%3Aissue+is%3Aopen) sampled [router ordering](https://github.com/NVIDIA/NOCA/issues/232), [simulated log fallback](https://github.com/NVIDIA/NOCA/issues/231), [image translation](https://github.com/NVIDIA/NOCA/issues/230), [zero timeout](https://github.com/NVIDIA/NOCA/issues/229) and [working directory expansion](https://github.com/NVIDIA/NOCA/issues/228). These are mutable reports, unverified against this pin. Prioritize explicit failure on missing logs and invalid timeouts. Keep provider translation and path expansion out of compatibility claims.
+
+## Current comparison pass
+
+The original release pin remains the baseline. For this iteration the following additional sources were inspected. No upstream source code was copied.
+
+- [NOCA agent architecture at 897768d](https://github.com/NVIDIA/NOCA/blob/897768d50a6e32ea7096fe8b2caf9f69592e0f1d/agent/docs/architecture.md) and [controller contracts](https://github.com/NVIDIA/NOCA/blob/897768d50a6e32ea7096fe8b2caf9f69592e0f1d/docs/controllers.md) distinguish planning from assessment and give each service its own identity lifecycle. Vesqaryn binds the observation to a step and checks the result independently. It still lacks equivalent target orchestration, distributed services and autonomous evidence grading.
+- [Skyvern at cdb4a94](https://github.com/skyvern-ai/skyvern/blob/cdb4a94ee28999e55d56d738fcd091d8359b9969/README.md) combines model reasoning with browser automation. [Source-level mapping](browser.md#semantic-targeting) informed local control references. This version does not replicate its full visual browser, workflow builder, extraction stack, SDK or hosting.
+- [OpenAI Skydive](https://openai.com/index/meet-skydive/) describes continuous video and speech, immediate user intervention and review. No official public source repository was identified in the OpenAI GitHub search. Comparison is documentation-only. Vesqaryn uses discrete observations, explicit prompts and a separate speech draft UI. There is no continuous video, audio-token streaming or guaranteed input priority.
+- [NVIDIA hosted inference](https://docs.nvidia.com/nemo-helix/documentation/reference/troubleshooting/guardrails) informed the environment-based bearer preset. Provider configuration is separate from computer permissions. Selecting an endpoint cannot grant target access.

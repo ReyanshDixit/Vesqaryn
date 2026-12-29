@@ -1,5 +1,11 @@
 """Single dispatch owner per store, concurrent operator controls, conservative crash recovery."""
-import fcntl
+import subprocess
+import sys
+
+if sys.platform=="win32":
+    import msvcrt
+else:
+    import fcntl
 import hashlib
 import json
 import os
@@ -33,11 +39,43 @@ def batch(t, cfg):
     return reads[:cfg["workers"]] or ready[:1]
 
 
+def private_home(root):
+    if root.is_symlink() or not root.is_dir():
+        return False
+    if os.name!="nt":
+        return root.stat().st_uid==os.getuid() and root.stat().st_mode & 0o077==0
+    # CPython 3.13+ creates mode 0700 directories with user/admin ACLs.
+    # For existing stores, reject junctions and access by other principals.
+    if root.is_junction() or str(root.absolute()).startswith(chr(92)*2):
+        return False
+    script = """
+$ErrorActionPreference = 'Stop'
+$me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$sid = [Security.Principal.SecurityIdentifier]
+$acl = Get-Acl -LiteralPath $env:VESQ_STORE_CHECK
+if ($acl.GetOwner($sid).Value -ne $me) { exit 1 }
+$owned = $false
+foreach ($rule in $acl.GetAccessRules($true, $true, $sid)) {
+  if ($rule.AccessControlType -eq 'Allow') {
+    $id = $rule.IdentityReference.Value
+    if ($id -notin @($me, 'S-1-5-18', 'S-1-5-32-544')) { exit 1 }
+    if ($id -eq $me) { $owned = $true }
+  }
+}
+if (!$owned) { exit 1 }
+exit 0
+"""
+    exe = os.path.join(os.environ["SystemRoot"],"System32","WindowsPowerShell","v1.0","powershell.exe")
+    result = subprocess.run([exe,"-NonInteractive","-NoProfile","-Command",script],
+                            env=dict(os.environ,VESQ_STORE_CHECK=str(root.absolute())),
+                            stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=10)
+    return result.returncode==0
+
+
 class Journal:
     def __init__(self, root, cfg):
         root.mkdir(mode=0o700,parents=True,exist_ok=True)
-        require(not root.is_symlink() and root.stat().st_uid==os.getuid()
-                and root.stat().st_mode & 0o077==0,"private directory required")
+        require(private_home(root),"private directory required")
         self.db = root/"tasks.sqlite"
         self.cfg = cfg
         with self.tx() as c:
@@ -91,6 +129,7 @@ class Journal:
                     require(state not in ("uncertain","review","failed","question"),"resolve current state first")
                 t["state"] = "paused" if action=="pause" else "stopped"
             elif action=="resume":
+                require(not t.get("interactive"),"interactive session paused. Stop and start from fresh observations")
                 require(state=="paused" and not t["active"])
                 t["state"]="ready"
             elif action=="approve":
@@ -108,12 +147,14 @@ class Journal:
             elif action=="resolve":
                 require(state in ("uncertain","review") and value in ("confirmed","abandon"))
                 if value=="confirmed":
+                    require(not t.get("interactive"),"interactive effect must be verified in-session")
                     require(state=="review","unknown effect requires a new plan")
                     t["done"].append(t["pending"])
                     t["state"]="ready"
                 else:
                     t["state"]="failed"
             elif action=="replan":
+                require(not t.get("interactive"),"start a fresh interactive session")
                 require(not t["active"] and state not in ("uncertain","review"))
                 plan,goal,revision = value
                 require(revision==t["revision"] and state in ("paused","failed","question","approval"))
@@ -129,9 +170,18 @@ class Journal:
             self.save(c,t,action,decision=value if action in ("approve","resolve") else None)
             return t
 
-    def run(self,key):
+    @contextmanager
+    def exclusive(self):
         with open(self.db.with_suffix(".lock"),"a") as lock:
-            fcntl.flock(lock,fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if os.name=="nt":
+                lock.seek(0)
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                fcntl.flock(lock,fcntl.LOCK_EX | fcntl.LOCK_NB)
+            yield
+
+    def run(self,key):
+        with self.exclusive():
             deadline = time.monotonic()+self.cfg["seconds"]
             while True:
                 with self.tx() as c:
@@ -179,6 +229,9 @@ class Journal:
                             result = j.result()
                         except Exception as exc:
                             result = {"ok":False,"error":type(exc).__name__}
+                        # No screenshot bytes in CLI output, notes or durable evidence.
+                        if "screens" in result:
+                            result["capture_count"] = len(result.pop("screens"))
                         oid = uid()
                         t["evidence"][oid] = dict(operation=op,step=s["id"],revision=t["revision"],
                                                   at=time.time(),result=result)

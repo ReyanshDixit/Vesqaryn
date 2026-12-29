@@ -18,12 +18,21 @@ test('explicit loopback and strict field schema',()=>{
     assert.throws(()=>validate({...action,...change},ep))
 })
 
+test('control references bind to one observation',()=>{
+  const action = {op:'fill',tab:'A'.repeat(32),selector:'@7:'+ 'b'.repeat(16),
+    observation:'b'.repeat(64),text:'hello'}
+  validate(action,ep)
+  assert.throws(()=>validate({...action,observation:'c'.repeat(64)},ep))
+  for (const index of ['1000','-1','01','1.5','','0#go'])
+    assert.throws(()=>validate({...action,selector:'@'+index+':'+'b'.repeat(16)},ep))
+})
+
 function invoke(a) {
   return new Promise((resolve,reject)=>{
     const c = spawn(process.execPath,['browser.mjs'])
     let raw = ''
     c.stdout.on('data',d=>raw+=d)
-    c.on('exit',code=>code ? reject(Error(raw)) : resolve(JSON.parse(raw)))
+    c.on('close',code=>code ? reject(Error(raw)) : resolve(JSON.parse(raw)))
     c.stdin.end(JSON.stringify(a))
   })
 }
@@ -34,6 +43,8 @@ test('dedicated live Chrome round trip',{skip:!process.env.VESQ_TEST_CDP},async 
     res.setHeader('Content-Type','text/html')
     res.end(`<title>Fixture</title><input id="q" type="search"><input id="pw" type="password">
       <button id="go" onclick="this.innerText=document.querySelector('#q').value">Go</button>
+      <button aria-label="Next record" onclick="this.innerText='Moved'">Next</button>
+      <button>Purchase</button><input placeholder="Filter">
       <div style="height:3000px"></div>`)
   })
   await new Promise((ok,no)=>server.on('error',no).listen(0,'127.0.0.1',ok))
@@ -50,6 +61,16 @@ test('dedicated live Chrome round trip',{skip:!process.env.VESQ_TEST_CDP},async 
   current = await act('click',{selector:'#go'})
   assert.match(current.text,/Success/)
   await assert.rejects(act('click',{selector:'#go',observation:old}),/stale/)
+  const ref = name => current.controls.find(c=>c.label===name).selector
+  assert.match(ref('Next record'),/^@/)
+  await assert.rejects(act('click',{selector:ref('Purchase')}),/manual action required/)
+  const previous = current.observation
+  current = await act('fill',{selector:ref('Filter'),text:'private-test-data'})
+  assert.notEqual(current.observation,previous)
+  assert.doesNotMatch(JSON.stringify(current),/private-test-data/)
+  await assert.rejects(act('click',{selector:'#go',observation:previous}),/stale/)
+  current = await act('click',{selector:ref('Next record')})
+  assert.match(current.text,/Moved/)
   current = await act('scroll',{dy:300})
   assert.ok(current.scrollY>0)
   current = await act('navigate',{url:url+'next'})

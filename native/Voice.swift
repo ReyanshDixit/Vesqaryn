@@ -106,7 +106,12 @@ final class Listener: ObservableObject {
             let p = Process()
             let root = Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
             p.currentDirectoryURL = root
-            p.executableURL = URL(fileURLWithPath:"/usr/local/bin/python3")
+            guard let python = ["/opt/homebrew/bin/python3","/usr/local/bin/python3"]
+                .first(where: { FileManager.default.isExecutableFile(atPath:$0) }) else {
+                DispatchQueue.main.async { self.message = "Install Python 3.14 or use the CLI." }
+                return
+            }
+            p.executableURL = URL(fileURLWithPath:python)
             p.arguments = ["v.py"] + command
             let pipe = Pipe()
             p.standardOutput = pipe

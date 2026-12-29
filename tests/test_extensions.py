@@ -16,6 +16,7 @@ class Extensions(unittest.TestCase):
                                  stderr=subprocess.PIPE)
         return drain(child, self.stop, time.monotonic()+timeout)
 
+    @unittest.skipIf(os.name=="nt","POSIX Docker stream reader unavailable on Windows")
     def test_process(self):
         result = self.run_child('import sys;print(1);print(2,file=sys.stderr);sys.exit(7)')
         self.assertEqual((result["stdout"], result["stderr"], result["exit"]), ("1\n", "2\n", 7))

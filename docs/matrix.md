@@ -1,5 +1,22 @@
 # Acceptance matrix · NO-GO
 
+## Current platform and model changes
+
+[Current test output](platform-checks.txt) supersedes the historical counts below. Run sh check.sh from the checkout. The comparison sources are linked in the [updated review](reference.md#current-comparison-pass).
+
+|Capability|Acceptance and evidence|Status|
+|---|---|---|
+|[Model JSON](../planner.py)|[Provider cases](../tests/test_provider.py) accept one complete plan with optional think block or JSON fence. Reject ambiguous, duplicate, partial, oversized or non-plan replies.|Partial. Core rejection tests pass. Original raw response was unavailable.|
+|[NVIDIA and local profiles](../profiles.py)|[Switch presets and retain policy](../tests/test_profiles.py), [reject missing credentials and run original user command](../tests/test_operator.py). No key in stored profile.|Verified for local configuration. Live inference untested.|
+|[Interactive loop](../pilot.py)|[Binding tests](../tests/test_pilot.py) reject stale targets, out-of-scope tools, changed paths, stopped and paused sessions. Operate a real app and verify an independent result next.|Partial. No live visual model task.|
+|[App launch and input](../platforms.py)|[Policy tests](../tests/test_platforms.py) reject alias escapes, cancellation and changed contexts. Launch a trusted editor and prove foreground, input and takeover on each OS.|Partial. No live desktop qualification.|
+|[Windows pipe transport](../channel.py)|[Protocol tests](../tests/test_transport.py) reject wrong tickets and oversize requests. Test Windows ACLs and cancellation on Windows.|Partial. Anonymous pipes exercised on Mac.|
+|[Semantic browser](../browser.mjs)|[Node tests](../tests/browser.test.mjs) assert observation-bound selectors. Live Chromium must reject stale and purchase controls and prove changes.|Partial. Live run skipped locally.|
+|[Mac build](../native/build.sh)|Build both architectures, inspect binaries with file, run native refusal tests.|Verified compilation for x86_64 and arm64. Only Intel ran refusal tests.|
+|[Hosted qualification](../.github/workflows/ci.yml)|Require green macOS, Windows and Linux jobs plus dedicated Chromium round trip and independent desktop tests.|Untested until hosted results and hardware evidence are available.|
+
+## Earlier release baseline and continuing gaps
+
 The baseline is the immutable [NOCA source and issue review](reference.md). Each reference below points to that commit or to a Vesqaryn extension. [Recorded output](checks.txt) is from sh check.sh on the Intel host. Verified applies only to the narrow assertion in a row. Partial means there is executable code but a broader criterion remains open. Untested means no qualifying live result. Unsupported means no implementation.
 
 |Stage and basis|Implementation and dependency|Acceptance and evidence|Status and gap|

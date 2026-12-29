@@ -1,6 +1,7 @@
 import AppKit
 import ScreenCaptureKit
 import CryptoKit
+import Carbon.HIToolbox
 
 typealias Object = [String:Any]
 struct Fault: Error { let reason: String; init(_ s: String) { reason = s } }
@@ -15,6 +16,65 @@ struct Command: Decodable {
 func digest(_ object: Object) throws -> String {
     let bytes = try JSONSerialization.data(withJSONObject: object, options: .sortedKeys)
     return Data(SHA256.hash(data: bytes)).base64EncodedString()
+}
+
+// Keep titles and identifiers out of evidence. Never request AXValue (field content).
+private func attribute(_ e: AXUIElement, _ name: String) -> CFTypeRef? {
+    var value: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(e, name as CFString, &value) == .success else { return nil }
+    return value
+}
+
+private func element(_ e: AXUIElement, _ name: String) -> AXUIElement? {
+    guard let v = attribute(e,name), CFGetTypeID(v)==AXUIElementGetTypeID() else { return nil }
+    return (v as! AXUIElement)
+}
+
+private func bounds(_ e: AXUIElement) -> [Double]? {
+    guard let p = attribute(e,"AXPosition"), let s = attribute(e,"AXSize"),
+          CFGetTypeID(p)==AXValueGetTypeID(), CFGetTypeID(s)==AXValueGetTypeID() else { return nil }
+    var pt = CGPoint.zero
+    var size = CGSize.zero
+    guard AXValueGetValue(p as! AXValue,.cgPoint,&pt),
+          AXValueGetValue(s as! AXValue,.cgSize,&size),
+          size.width>0, size.height>0 else { return nil }
+    return [pt.x,pt.y,size.width,size.height]
+}
+
+private func focus(_ pid: pid_t) throws -> Object {
+    guard AXIsProcessTrusted(), !IsSecureEventInputEnabled() else { return [:] }
+    let app = AXUIElementCreateApplication(pid)
+    AXUIElementSetMessagingTimeout(app,0.5)
+    guard let window = element(app,"AXFocusedWindow"),
+          let control = element(app,"AXFocusedUIElement"),
+          let owner = element(control,"AXWindow"), CFEqual(window,owner),
+          let w = bounds(window), let b = bounds(control),
+          let role = attribute(control,"AXRole") as? String else { return [:] }
+    let subrole = attribute(control,"AXSubrole") as? String ?? ""
+    let label = attribute(control,"AXTitle") as? String ?? ""
+    let identifier = attribute(control,"AXIdentifier") as? String ?? ""
+    let title = attribute(window,"AXTitle") as? String ?? ""
+    let windowID = attribute(window,"AXIdentifier") as? String ?? ""
+    let signature = try digest(["window":w,"title":title,"windowID":windowID,
+                                "bounds":b,"id":identifier,"label":label,"role":role,"subrole":subrole])
+    let sensitive = [subrole,label,identifier].joined(separator:" ").range(
+        of:"secure|password|secret|token|passcode|credential|credit.?card|otp",
+        options:[.regularExpression,.caseInsensitive]) != nil
+    let editable = role == "AXTextArea" || (role == "AXTextField" && subrole == "AXSearchField")
+    return ["focus":signature,"inputAllowed":!sensitive,
+            "typingAllowed":!sensitive && editable && attribute(control,"AXEnabled") as? Bool == true]
+}
+
+private func verifyPoint(_ p: CGPoint, _ pid: pid_t) throws {
+    var hit: AXUIElement?
+    let root = AXUIElementCreateSystemWide()
+    guard AXUIElementCopyElementAtPosition(root,Float(p.x),Float(p.y),&hit) == .success,
+          let hit, let owner = element(hit,"AXWindow"),
+          let window = element(AXUIElementCreateApplication(pid),"AXFocusedWindow"),
+          CFEqual(owner,window), let role = attribute(hit,"AXRole") as? String,
+          !(role == "AXTextField" && attribute(hit,"AXSubrole") == nil),
+          attribute(hit,"AXSubrole") as? String != "AXSecureTextField"
+          else { throw Fault("pointer_target_uncertain") }
 }
 
 func environment() throws -> Object {
@@ -36,7 +96,7 @@ func environment() throws -> Object {
         return ["id":id,"x":r.minX,"y":r.minY,"width":r.width,"height":r.height,
                 "pixelWidth":mode.pixelWidth,"pixelHeight":mode.pixelHeight]
     }
-    return ["pid":app.processIdentifier, "app":app.bundleIdentifier ?? "unknown",
+    return ["focusState":try focus(app.processIdentifier),"pid":app.processIdentifier, "app":app.bundleIdentifier ?? "unknown",
             "pointer":["x":pointer.x,"y":pointer.y],"displays":displays,
             "screenRecording":CGPreflightScreenCaptureAccess(),"accessibility":AXIsProcessTrusted()]
 }
@@ -51,8 +111,10 @@ func point(_ x:Int?, _ y:Int?, _ displays:[Object]) throws -> CGPoint {
 }
 
 func act(_ c:Command, _ displays:[Object]) throws {
+    let current = try environment()
     guard AXIsProcessTrusted(), CGPreflightScreenCaptureAccess(),
-          try digest(environment()) == c.context else { throw Fault("permissions_or_context_changed") }
+          let state = current["focusState"] as? Object, state["inputAllowed"] as? Bool == true,
+          let pid = current["pid"] as? pid_t, try digest(current) == c.context else { throw Fault("permissions_or_context_changed") }
     func mouse(_ type:CGEventType,_ p:CGPoint) throws -> CGEvent {
         guard let e = CGEvent(mouseEventSource:nil,mouseType:type,mouseCursorPosition:p,mouseButton:.left)
             else { throw Fault("mouse_failed") }
@@ -60,9 +122,10 @@ func act(_ c:Command, _ displays:[Object]) throws {
     }
     switch c.op {
     case "key","text":
+        guard state["typingAllowed"] as? Bool == true else { throw Fault("unsafe_text_target") }
         var code = 0
         if c.op == "key" {
-            guard let k = c.code, (0...53).contains(k) || (123...126).contains(k)
+            guard let k = c.code, (123...126).contains(k)
                 else { throw Fault("invalid_key") }
             code = k
         }
@@ -75,6 +138,7 @@ func act(_ c:Command, _ displays:[Object]) throws {
             let chars = Array(text.utf16)
             for e in [down,up] { e.keyboardSetUnicodeString(stringLength:chars.count,unicodeString:chars) }
         }
+        guard try digest(environment()) == c.context else { throw Fault("focus_changed") }
         down.post(tap:.cghidEventTap)
         up.post(tap:.cghidEventTap)
     case "click","drag","move","scroll":
@@ -91,6 +155,9 @@ func act(_ c:Command, _ displays:[Object]) throws {
             if c.op == "drag" { events.append(try mouse(.leftMouseDragged,end)) }
             events.append(try mouse(.leftMouseUp,end))
         }
+        try verifyPoint(p,pid)
+        if end != p { try verifyPoint(end,pid) }
+        guard try digest(environment()) == c.context else { throw Fault("focus_changed") }
         for event in events { event.post(tap:.cghidEventTap) }
     default: throw Fault("unknown_action")
     }

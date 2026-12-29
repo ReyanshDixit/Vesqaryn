@@ -29,7 +29,9 @@ export function validate(a, endpoint) {
     check(!u.username && !u.password,'embedded credentials')
   }
   if ('selector' in a) check(typeof a.selector === 'string' &&
-    /^#[a-zA-Z_][a-zA-Z0-9_-]{0,127}$/.test(a.selector),'simple ID required')
+    (/^#[a-zA-Z_][a-zA-Z0-9_-]{0,127}$/.test(a.selector) ||
+      (/^@(0|[1-9][0-9]{0,2}):[0-9a-f]{16}$/.test(a.selector) &&
+       a.selector.split(':')[1] === a.observation.slice(0,16))),'invalid or stale control')
   if ('text' in a) check(typeof a.text === 'string' && a.text.length <= 4096,'invalid text')
   if ('dy' in a) check(Number.isSafeInteger(a.dy) && Math.abs(a.dy) <= 5000,'invalid delta')
 }
@@ -69,19 +71,41 @@ async function connect(endpoint) {
 
 // Executed in an isolated world. Page strings never become source code.
 function interact(action, previous) {
+  const nodes = [...document.querySelectorAll('input,textarea,button,a,select,[role],[contenteditable]')]
+  function label(n) {
+    const ids = n.getAttribute('aria-labelledby')?.trim().split(/\s+/).slice(0,8) || []
+    return (ids.map(id => document.getElementById(id)?.innerText).join(' ').trim() ||
+      n.ariaLabel || n.labels?.[0]?.innerText || n.placeholder || n.title ||
+      (n.matches('a,button,[role=button],[role=link]') ? n.innerText : '') || '')
+      .replace(/\s+/g,' ').trim().slice(0,160)
+  }
+  const restricted = n => n.matches('input[type=password],input[type=hidden],input[type=file]') ||
+    /pass|secret|token|key|pin|card|otp|code|auth|credential|cvv|cc-|billing|security/i.test(
+      [n.id,n.name,n.placeholder,n.autocomplete,n.ariaLabel,label(n)].join(' '))
   const snapshot = () => {
-    const nodes = [...document.querySelectorAll('input,textarea,button,a,select,[role],[contenteditable]')]
     if (nodes.length > 1000 || document.documentElement.outerHTML.length > 2000000) throw Error()
     const geometry = nodes.map(n => {
       const {x,y,width,height} = n.getBoundingClientRect()
-      return [x,y,width,height,n.checked,n.disabled]
+      const value = n.matches('input,textarea,select') && !restricted(n) ? n.value : null
+      if (value?.length > 8192) throw Error()
+      return [x,y,width,height,n.checked,n.disabled,value,n.selectedIndex,n===document.activeElement]
     })
-    const controls = nodes.filter(n => /^[a-zA-Z_][a-zA-Z0-9_-]{0,127}$/.test(n.id))
-      .map(n => ({selector:'#'+n.id,kind:n.localName, type:n.type}))
+    const controls = nodes.flatMap((n,index) => {
+      if (n.matches('input[type=hidden]')) return []
+      const [x,y,w,h] = geometry[index]
+      const unique = /^[a-zA-Z_][a-zA-Z0-9_-]{0,127}$/.test(n.id) &&
+        document.querySelectorAll('#'+n.id).length===1
+      const role = n.getAttribute('role') || (n.matches('a[href]') ? 'link' :
+        n.matches('textarea,input[type=text],input:not([type])') ? 'textbox' :
+        n.matches('input[type=search]') ? 'searchbox' : n.localName)
+      return [{selector:unique ? '#'+n.id : '@'+index, kind:n.localName,type:n.type,role,
+        label:label(n), disabled:n.matches(':disabled,[aria-disabled=true]'),
+        visible:w>0 && h>0 && n.contains(document.elementFromPoint(x+w/2,y+h/2))}]
+    })
     const text = document.body.innerText.slice(0,4096)
     return {html:document.documentElement.outerHTML,geometry,controls,text,url:location.href,
       title:document.title,scrollX,scrollY,width:innerWidth,height:innerHeight,
-      focused:document.hasFocus(),active:document.activeElement?.id}
+      focused:document.hasFocus(),active:document.activeElement?.id,ready:document.readyState}
   }
   const state = snapshot()
   if (!action) return state
@@ -90,19 +114,30 @@ function interact(action, previous) {
     scrollBy({top:action.dy,behavior:'instant'})
     return scrollY !== state.scrollY ? 'ok' : 'no scroll observed'
   }
-  const matches = document.querySelectorAll(action.selector)
+  const matches = action.selector.startsWith('@')
+    ? [nodes[Number(action.selector.slice(1).split(':')[0])]].filter(Boolean)
+    : document.querySelectorAll(action.selector)
   const n = matches[0]
   if (matches.length !== 1 || n.matches(':disabled,[aria-disabled=true]')) return 'target unavailable'
+  if (n.closest('[inert],[aria-hidden=true],[aria-disabled=true]') || !n.checkVisibility({
+    opacityProperty:true,visibilityProperty:true})) return 'target hidden'
   const r = n.getBoundingClientRect()
   if (!n.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))) return 'target occluded'
   if (action.op === 'click') {
-    if (!n.matches('button,a[href]') || (n.href && !/^https?:/.test(n.href))) return 'unsupported click'
-    if (n.form || n.closest('form') || n.hasAttribute('download')) return 'manual action required'
+    if (!n.matches('button,a[href],[role=button]')) return 'unsupported click'
+    if (n.matches('a')) {
+      const url = new URL(n.href)
+      if (url.origin!==location.origin || !/^https?:$/.test(url.protocol) ||
+          url.username || url.password || (n.target && n.target!=='_self')) return 'manual action required'
+    }
+    const intent = [label(n),n.innerText,n.id,n.name,n.title,n.href].join(' ')
+    if (n.form || n.closest('form,[download]') || !label(n) ||
+        /send|submit|checkout|purchase|delete|remove|buy|pay|allow|grant|transfer|share|publish|confirm|approve|login|sign.?in|authorize|upload|download|subscribe|order/i.test(intent))
+      return 'manual action required'
     n.click()
   } else {
-    if (!n.matches('input[type=search],input[type=text],textarea') || n.readOnly ||
-      /pass|secret|token|key|pin|card|otp|code|auth|credential|cvv|cc-|billing|security/i.test(
-        [n.id,n.name,n.placeholder,n.autocomplete,n.ariaLabel].join(' '))) return 'restricted field'
+    if (!n.matches('input[type=search],input[type=text],input:not([type]),textarea') ||
+        n.readOnly || restricted(n)) return 'restricted field'
     n.value = action.text
     n.dispatchEvent(new Event('input',{bubbles:true}))
     if (n.value !== action.text) return 'fill unconfirmed'
@@ -144,10 +179,13 @@ async function run(a) {
       check(safeUrl(f.url) !== '[restricted]','only HTTP(S) pages supported')
       const {executionContextId:id} = await call('Page.createIsolatedWorld',{frameId:f.id,worldName:'vesqaryn'})
       const state = await evaluate(id)
+      check((await frame()).loaderId===f.loaderId,'page changed during observation')
       const observation = digest([session,tab,window,f.loaderId,state])
       const {url,title,text,controls,scrollY,focused} = state
       return {id,state,output:{session,tab,window,observation,url:safeUrl(url),
-        title:title.slice(0,256),text,controls,scrollY,focused}}
+        title:title.slice(0,256),text,scrollY,focused,
+        controls:controls.map(c=>c.selector.startsWith('@') ?
+          {...c,selector:c.selector+':'+observation.slice(0,16)} : c)}}
     }
     if (a.op !== 'open') {
       const before = await observe()
@@ -164,12 +202,24 @@ async function run(a) {
         check(status==='ok',status)
       }
     }
+    let loader
     if (a.url) {
       const result = await call('Page.navigate',{url:a.url})
+      loader = result.loaderId
       check(!result.errorText && !result.isDownload,'navigation uncertain')
     }
-    await wait(300)
-    return (await observe()).output
+    // Retry reads only. Never repeat an uncertain input.
+    let last
+    for (let i=0;i<8;i++) {
+      await wait(150+i*40)
+      try {
+        const sample = await observe()
+        if (loader && (await frame()).loaderId!==loader) continue
+        if (sample.state.ready==='complete' && last===sample.output.observation) return sample.output
+        last = sample.output.observation
+      } catch { last = undefined }
+    }
+    throw Error('unstable observation, inspect before retry')
   } finally { close() }
 }
 

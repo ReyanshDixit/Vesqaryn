@@ -25,9 +25,17 @@ def local(step, cfg, cancel, db):
                 conn.execute("INSERT INTO notes VALUES (?,?)",(args["name"],args["text"]))
             row = conn.execute("SELECT body FROM notes WHERE name=?",(args["name"],)).fetchone()
             return {"ok":bool(row and row[0]==args.get("text",row[0])), "body":row and row[0]}
+    if kind=="launch":
+        from platforms import launch
+        return launch(args["name"],cfg,cancel)
+    if kind=="desktop" and platform.system()!="Darwin":
+        from platforms import desktop
+        return desktop(args,cfg,cancel)
     if kind in ("desktop","browser"):
         cmd = [str(ROOT/"native/desktop")] if kind=="desktop" else ["node",str(ROOT/"browser.mjs")]
-        env = {"PATH":"/usr/local/bin:/usr/bin:/bin","VESQ_CDP":cfg.get("cdp","")}
+        env = {"PATH":os.environ.get("PATH",os.defpath),"VESQ_CDP":cfg.get("cdp","")}
+        if os.name=="nt":
+            env["SystemRoot"] = os.environ["SystemRoot"]
         with subprocess.Popen(cmd,stdin=subprocess.PIPE,stdout=subprocess.PIPE,
                               stderr=subprocess.DEVNULL,env=env) as proc:
             try:

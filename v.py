@@ -1,5 +1,7 @@
 """Vesqaryn operator."""
 import argparse
+import profiles
+import pilot
 import json
 import os
 import platform
@@ -31,7 +33,7 @@ def summary(t,cfg):
         out["requested"] = s
         if t["state"]=="approval":
             out["challenge"] = t["challenge"]
-            out["target"] = {k:cfg.get(k) for k in ("image","mcp","skills","cdp")}
+            out["target"] = {k:cfg.get(k) for k in ("image","mcp","skills","cdp","apps")}
     return out
 
 
@@ -45,6 +47,8 @@ def cli():
     parser = argparse.ArgumentParser(description="Vesqaryn · local task operator")
     parser.add_argument("--json",action="store_true")
     commands = parser.add_subparsers(dest="cmd",required=True)
+    profiles.register(commands)
+    pilot.register(commands)
     for cmd in "list tui doctor config".split():
         commands.add_parser(cmd)
     for cmd in "status result events logs pause stop resume run approve respond resolve replan".split():
@@ -60,12 +64,17 @@ def cli():
     cfg = settings()
     j = Journal(HOME,cfg)
     cmd = a.cmd
-    if cmd=="doctor":
+    if cmd=="provider":
+        out = profiles.handle(a,HOME,cfg)
+    elif cmd=="agent":
+        out = pilot.run(a,j,cfg)
+    elif cmd=="doctor":
         out = dict(platform=platform.platform(),python=platform.python_version(),
-                   desktop=(ROOT/"native/desktop").exists(),cdp_configured=bool(cfg["cdp"]),
+                   mac_helper_built=(ROOT/"native/desktop").exists(),cdp_configured=bool(cfg["cdp"]),
                    executables={k:bool(shutil.which(k)) for k in ("node","ollama","docker")})
     elif cmd=="config":
-        out = cfg
+        out = {k:v for k,v in cfg.items() if k!="models"}
+        out["models"] = {n:{k:v for k,v in m.items() if k in ("model","vision","key_env","allow_remote","json_mode")} for n,m in cfg["models"].items()}
     elif cmd=="list":
         out = listing(j)
     elif cmd=="tui":
@@ -88,7 +97,7 @@ def cli():
                 prior = j.control(a.task,"pause")
             require(prior["state"] in ("paused","failed","question","approval") and not prior["active"],
                     "resolve or wait for active effect before correction")
-        if a.value=="info":
+        if a.value.strip().lower().rstrip(".") in ("info","report my system information","show system info"):
             plan = [dict(id="host",kind="system",args={"op":"info"},after=[])]
         elif a.value.startswith("@"):
             plan = json.loads(Path(a.value[1:]).read_text())
