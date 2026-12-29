@@ -1,0 +1,5 @@
+[
+  {"id":"host","kind":"system","args":{"op":"info"},"after":[]},
+  {"id":"write","kind":"note","args":{"op":"create","name":"first","text":"quiet river"},"after":["host"]},
+  {"id":"check","kind":"note","args":{"op":"read","name":"first"},"after":["write"]}
+]

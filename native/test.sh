@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+for binary in desktop Vesqaryn.app/Contents/MacOS/Voice; do
+    test -x "$binary"
+    file "$binary" | grep 'Mach-O 64-bit executable x86_64'
+done
+plutil -lint Info.plist
+echo '{"op":"click","x":1,"y":1}' | ./desktop | grep observation_required
+echo '{"op":"shell"}' | ./desktop | grep unknown_action
+echo 'invalid' | ./desktop | grep invalid_or_unavailable
+echo '{"op":"health"}' | ./desktop | python3 -c 'import json,sys; d=json.load(sys.stdin); print({k:d[k] for k in ("ok","error","screenRecording","accessibility") if k in d})'

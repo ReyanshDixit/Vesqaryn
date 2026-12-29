@@ -1,0 +1,10 @@
+{
+  "alias":"local",
+  "models":{
+    "local":{"base":"http://127.0.0.1:11434/v1","model":"qwen3:0.6b"},
+    "custom":{"base":"http://127.0.0.1:8080/v1","model":"my-local-model"},
+    "hosted":{"base":"https://provider.example/v1","model":"my-model","key_env":"VESQ_API_KEY","allow_remote":false}
+  },
+  "deny":["terminal","mcp"],
+  "seconds":120,"workers":3,"tokens":1024,"steps":32
+}

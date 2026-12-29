@@ -1,2 +1,60 @@
 # Vesqaryn
-Local-first computer agent for Intel macOS with a durable task journal, explicit approvals and configurable inference. Experimental.
+
+A local-first computer agent for Intel macOS. Inspect a proposed action, approve its exact arguments and see what evidence came back. Bring your own model or run an explicit plan entirely offline.
+
+**Engineering preview · Production NO-GO** · [Test record](docs/checks.txt) · [Feature matrix](docs/matrix.md) · [Design](docs/architecture.md) · [Engineering mandate](MASTER_PROMPT.md)
+
+Vesqaryn is independent of NVIDIA. [NVIDIA NOCA v0.0.2](docs/reference.md) is the pinned engineering reference. The tested path covers local task execution and recovery. Desktop input, browser automation, terminal isolation, live inference and speech are not qualified for real accounts.
+
+## Run the offline path
+
+Use Python 3.14.7. No pip packages, API key, network service or paid account required. Run from a trusted checkout.
+
+```sh
+git clone https://github.com/ReyanshDixit/Vesqaryn.git
+cd Vesqaryn
+export VESQ_HOME="$(mktemp -d)"
+python3 v.py doctor
+python3 v.py lite system '{"op":"info"}'
+python3 v.py start @examples/plan.json
+```
+
+Keep that terminal open. Copy the last task ID into TASK. The example inspects this host, creates the local note first with body quiet river, then reads it back. Existing notes cannot be overwritten.
+
+```sh
+TASK=replace_with_id
+python3 v.py run "$TASK"
+# Review the requested action and target. Copy the displayed challenge only if correct.
+python3 v.py approve "$TASK" replace_with_challenge
+python3 v.py run "$TASK"
+python3 v.py events "$TASK"
+python3 v.py result "$TASK"
+```
+
+Expected result is completed with three verified steps. Run again to inspect the same completion. A new task creating the same note fails. The temporary directory is disposable. Omit VESQ_HOME for durable storage under ~/.vesqaryn. Use one home across all terminals and the voice app.
+
+## Use your own AI
+
+Use a local OpenAI-compatible chat completions server. For example, with [Ollama](https://ollama.com/download/mac) installed on a supported Mac, start the service if needed and pull a small model. Check its license before use.
+
+```sh
+ollama serve
+# In another terminal in the checkout
+ollama pull qwen3:0.6b
+python3 v.py start 'Report host system info with only one system info step'
+```
+
+The model proposes a DAG. Inspect it with result before run. Invalid JSON, unsupported actions and unavailable endpoints fail. Small models can fail even simple instructions. Only the original goal goes to the planner along with a fixed schema. The model never receives browser output automatically. For a correction provide the remaining work explicitly. There is no continuous visual reasoning loop.
+
+Copy [config.json](examples/config.json) into the private store as config.json after doctor initializes it. Edit alias and the matching base and model. Use a base ending in /v1 for servers exposing /v1/chat/completions. For hosted inference replace the example domain, explicitly enable allow_remote and set the named environment variable outside the repository. Only HTTPS accepts keys. The config example denies terminal and MCP, including nested skills. Never inline secrets. Inspect with python3 v.py config.
+
+MIT licensed. No subscription, credit meter, daily cap or application quota. Each plan has operator-configured safety budgets for steps, workers, elapsed seconds and requested completion tokens. One planning request per natural language start or replan. No automatic retries. Providers may ignore token parameters, limit access, retain prompts or charge. Local inference consumes CPU, RAM, disk, bandwidth for model downloads and electricity. Docker Desktop licensing may depend on organization. No GPU is needed for the offline plan.
+
+## Operator guide
+
+Use python3 v.py --help and put --json before the command for compact output. Human output is indented JSON. list and tui show the queue. status TASK returns the pending request. events and logs show metadata. result includes private evidence. pause and stop address the task ID. resume returns a paused task to ready. Invoke run again after approval, resume, response or resolution. There is no background scheduler.
+
+- respond TASK TEXT records a question answer. It does not rewrite downstream steps. Use replan TASK @file.json or a new instruction to change actions.
+- resolve TASK confirmed requires manual inspection of a review result. Confirm only observed outcomes. For uncertain work, inspect independently and use resolve TASK abandon before explicitly replanning. Never rerun an uncertain submission.
+- lite KIND JSON creates a one-step task with the same approval policy. Try lite desktop '{"op":"health"}' after building. Use [desktop and voice](native/README.md), [CDP](docs/browser.md) and [skills, terminal and MCP](docs/extensions.md) only on disposable targets. Browser and desktop mutations require disposable_target set to true in config. Direct helper calls bypass operator safeguards.
+- [Build, test, troubleshoot and remove](docs/operations.md). A green offline CI run does not authorize a release.
