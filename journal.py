@@ -40,9 +40,10 @@ def batch(t, cfg):
 
 
 def private_home(root):
-    if root.is_symlink() or not root.is_dir():
+    if root.is_symlink() or (root.exists() and not root.is_dir()):
         return False
     if os.name!="nt":
+        root.mkdir(mode=0o700,parents=True,exist_ok=True)
         return root.stat().st_uid==os.getuid() and root.stat().st_mode & 0o077==0
     # CPython 3.13+ creates mode 0700 directories with user/admin ACLs.
     # For existing stores, reject junctions and access by other principals.
@@ -56,6 +57,13 @@ $me = $identity.User.Value
 $principal = [Security.Principal.WindowsPrincipal]::new($identity)
 $admin = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 $sid = [Security.Principal.SecurityIdentifier]
+# Protect a new directory from broader inherited rules before writing any files.
+# Never rewrite permissions on an existing user directory.
+if (![System.IO.Directory]::Exists($env:VESQ_STORE_CHECK)) {
+    $dacl = [System.Security.AccessControl.DirectorySecurity]::new()
+    $dacl.SetSecurityDescriptorSddlForm('D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;' + $me + ')')
+    [void][System.IO.Directory]::CreateDirectory($env:VESQ_STORE_CHECK, $dacl)
+}
 $acl = [System.IO.Directory]::GetAccessControl($env:VESQ_STORE_CHECK)
 $owner = $acl.GetOwner($sid).Value
 # An elevated token can create directories owned by BUILTIN Administrators.
@@ -92,7 +100,6 @@ exit 0
 
 class Journal:
     def __init__(self, root, cfg):
-        root.mkdir(mode=0o700,parents=True,exist_ok=True)
         require(private_home(root),"private directory required")
         self.db = root/"tasks.sqlite"
         self.cfg = cfg

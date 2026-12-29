@@ -15,8 +15,8 @@ class OperatorTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name)
-        self.env = dict(os.environ,VESQ_HOME=tmp.name)
+        self.root = Path(tmp.name)/"store"
+        self.env = dict(os.environ,VESQ_HOME=str(self.root))
         self.env.pop("NVIDIA_API_KEY",None)
 
     def operator(self,*args,error=False):

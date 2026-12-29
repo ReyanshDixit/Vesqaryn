@@ -38,3 +38,28 @@ jobs:
           done
           port=$(head -n1 "$profile/DevToolsActivePort")
           VESQ_TEST_CDP="http://127.0.0.1:$port" node --test tests/browser.test.mjs
+  live-local:
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - name: Test disposable Linux write boundaries
+        run: |
+          docker pull busybox:1.37.0
+          image=$(docker inspect --format '{{index .RepoDigests 0}}' busybox:1.37.0)
+          VESQ_TEST_IMAGE="$image" python -m unittest discover -s tests -p test_extensions.py -k test_boundary -v
+      - name: Test local Qwen planning with no API credential
+        if: success() || failure()
+        run: |
+          docker run -d --name vesq-model -p 127.0.0.1:11434:11434 ollama/ollama:0.13.5
+          trap 'docker rm -f vesq-model' EXIT
+          curl -fsS --retry 8 --retry-connrefused http://127.0.0.1:11434/api/version
+          docker exec vesq-model ollama pull qwen3:0.6b
+          docker exec vesq-model ollama list
+          VESQ_TEST_MODEL=1 python -m unittest discover -s tests -p test_channel.py -k test_live_model -v

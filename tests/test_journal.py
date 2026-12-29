@@ -24,7 +24,7 @@ class JournalChecks(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        self.root = Path(folder.name)
+        self.root = Path(folder.name)/"store"
         self.cfg = dict(DEFAULT, workers=2)
         self.j = Journal(self.root, self.cfg)
 

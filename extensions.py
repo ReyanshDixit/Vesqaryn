@@ -10,6 +10,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import sys
 from urllib.parse import urlsplit
 
 
@@ -65,7 +66,7 @@ def terminal(args, config, cancel):
     for key, value in env.items():
         require(re.fullmatch("[A-Za-z_][A-Za-z_0-9]*", key) and isinstance(value, str))
         flags.extend(["--env", f"{key}={value}"])
-    socket = Path.home() / ".docker/run/docker.sock"
+    socket = Path("/var/run/docker.sock") if sys.platform=="linux" else Path.home()/".docker/run/docker.sock"
     require(socket.is_socket())
     name = "vesq-" + secrets.token_hex(16)
     with tempfile.TemporaryDirectory() as directory:

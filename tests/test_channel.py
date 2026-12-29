@@ -50,7 +50,7 @@ class Protocol(unittest.TestCase):
         with tempfile.TemporaryDirectory() as path:
             def run(*args):
                 return json.loads(subprocess.check_output([sys.executable,"v.py","--json",*args],
-                    env=dict(os.environ,VESQ_HOME=path)))
+                    env=dict(os.environ,VESQ_HOME=str(Path(path)/"store"))))
             key = run("start","@examples/plan.json")["id"]
             token = run("run",key)["challenge"]
             run("pause",key)
@@ -68,5 +68,5 @@ class Protocol(unittest.TestCase):
         plan = propose("Report host system info with only one system info step",cfg)
         self.assertEqual([s["kind"] for s in plan],["system"])
         with tempfile.TemporaryDirectory() as path:
-            j = Journal(Path(path),cfg)
+            j = Journal(Path(path)/"store",cfg)
             self.assertEqual(j.run(j.create(plan)["id"])["state"],"completed")

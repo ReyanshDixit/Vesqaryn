@@ -18,7 +18,7 @@ class PilotTests(unittest.TestCase):
         root = tempfile.TemporaryDirectory()
         self.addCleanup(root.cleanup)
         self.cfg = dict(DEFAULT, disposable_target=True, apps={"editor":"/example/Editor.app"})
-        self.j = Journal(Path(root.name), self.cfg)
+        self.j = Journal(Path(root.name)/"store", self.cfg)
         self.source = dict(context="prior", operations=["move"])
         self.move = action("desktop","move",context="prior",x=7,y=20)
         self.launch = action("launch","open",name="editor")
