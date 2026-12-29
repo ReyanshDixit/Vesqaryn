@@ -1,4 +1,5 @@
 """Local target adapters. No model-selected binaries, environment or shell."""
+from contextlib import closing
 import json
 import os
 import platform
@@ -20,7 +21,7 @@ def local(step, cfg, cancel, db):
         return {"ok":True,"system":platform.system(),"machine":platform.machine(),
                 "release":platform.release()}
     if kind=="note":
-        with sqlite3.connect(db) as conn:
+        with closing(sqlite3.connect(db)) as conn, conn:
             if args["op"]=="create":
                 conn.execute("INSERT INTO notes VALUES (?,?)",(args["name"],args["text"]))
             row = conn.execute("SELECT body FROM notes WHERE name=?",(args["name"],)).fetchone()

@@ -4,7 +4,7 @@ A local-first computer agent targeting macOS, Linux and Windows. Launch a config
 
 **Engineering preview · Production NO-GO** · [Test record](docs/platform-checks.txt) · [Feature matrix](docs/matrix.md) · [Design](docs/architecture.md) · [Engineering mandate](MASTER_PROMPT.md)
 
-Vesqaryn is independent of NVIDIA. [NVIDIA NOCA v0.0.2](docs/reference.md) is the pinned engineering reference. The local suite exercises the task lifecycle, provider decoding, permissions policy and context binding. Desktop input, browser automation, terminal isolation, live inference and speech are not qualified for real accounts.
+Vesqaryn is independent of NVIDIA. [NVIDIA NOCA v0.0.2](docs/reference.md) is the pinned engineering reference. The local suite exercises the task lifecycle, provider decoding, permissions policy and context binding. Hosted Linux tests passed with real Qwen inference, Chromium and disposable Docker commands. These checks cover narrow tasks. Personal accounts, live desktop input, NVIDIA requests and speech remain unqualified.
 
 ## Pick a workflow
 
