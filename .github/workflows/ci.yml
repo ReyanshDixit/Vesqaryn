@@ -51,15 +51,15 @@ jobs:
           python-version: '3.14'
       - name: Test disposable Linux write boundaries
         run: |
-          docker pull busybox:1.37.0
-          image=$(docker inspect --format '{{index .RepoDigests 0}}' busybox:1.37.0)
+          image=busybox@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+          docker pull "$image"
           VESQ_TEST_IMAGE="$image" python -m unittest discover -s tests -p test_extensions.py -k test_boundary -v
       - name: Test local Qwen planning with no API credential
         if: success() || failure()
         run: |
-          docker run -d --name vesq-model -p 127.0.0.1:11434:11434 ollama/ollama:0.13.5
+          docker run -d --name vesq-model -p 127.0.0.1:11434:11434 ollama/ollama:0.13.5@sha256:2c9595c555fd70a28363489ac03bd5bf9e7c5bdf2890373c3a830ffd7252ce6d
           trap 'docker rm -f vesq-model' EXIT
-          curl -fsS --retry 8 --retry-connrefused http://127.0.0.1:11434/api/version
+          curl -fsS --retry 6 --retry-all-errors --retry-max-time 45 --max-time 4 http://127.0.0.1:11434/api/version
           docker exec vesq-model ollama pull qwen3:0.6b
           docker exec vesq-model ollama list
           VESQ_TEST_MODEL=1 python -m unittest discover -s tests -p test_channel.py -k test_live_model -v
