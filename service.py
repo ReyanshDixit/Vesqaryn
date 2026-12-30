@@ -184,7 +184,7 @@ class TargetService:
                         require(s["state"] and args["observation"] == s["state"],"stale observation")
                 validate([dict(id=step,kind=kind,args=dict(args,op="observe" if op=="state" else op),after=[])],self.cfg)
             else:
-                require(op in {"roots","windows","snapshot","preflight","press","set_value","focus","select","scroll","drag","key","type_text"})
+                require(op in {"roots","windows","snapshot","preflight","press","move","click","set_value","focus","select","scroll","drag","key","type_text"})
                 if op not in READ:
                     require(s["state"] and args.get("state_id")==s["state"],"stale observation")
             if op not in READ:

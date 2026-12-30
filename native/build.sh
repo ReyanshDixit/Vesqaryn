@@ -8,4 +8,4 @@ out=${VESQ_OUT:-.}
 mkdir -p "$out/Vesqaryn.app/Contents/MacOS"
 cp Info.plist "$out/Vesqaryn.app/Contents/"
 swiftc -target "$arch-apple-macos14.0" -parse-as-library SpeechGate.swift Voice.swift -o "$out/Vesqaryn.app/Contents/MacOS/Voice"
-swiftc -target "$arch-apple-macos14.0" -parse-as-library Desktop.swift -o "$out/desktop"
+swiftc -target "$arch-apple-macos14.0" -parse-as-library Desktop.swift WindowCapture.swift -o "$out/desktop"

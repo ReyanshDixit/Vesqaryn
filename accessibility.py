@@ -11,7 +11,7 @@ from platforms import state
 
 MAC = Path(__file__).resolve().parent / "native/desktop"
 SENSITIVE = re.compile(r"password|passcode|secret|secure|token|credit|credential|otp|card|login|verification|pin|nvapi-|sk-|bearer|submit|purchase|share|send|delete|publish|account",re.I)
-FIELDS = {"press":set(),"focus":set(),"select":set(),"scroll":{"dy"},"key":{"code","modifiers"},
+FIELDS = {"move":{"x","y"},"click":{"x","y"},"drag":{"x","y","toX","toY"},"press":set(),"focus":set(),"select":set(),"scroll":{"dy"},"key":{"code","modifiers"},
           "set_value":{"text"},"type_text":{"text"}}
 
 
@@ -125,10 +125,22 @@ class Accessibility:
             scope = previous[1]
         else:
             check(op in ("roots","windows","snapshot"),"unsupported_action")
-            check(set(args)<={"scope"},"invalid_arguments")
+            check(set(args)<=({"scope","capture","stream","windowID"} if op=="snapshot" else {"scope"}),"invalid_arguments")
+            check(all(type(args.get(k,False)) is bool for k in ("capture","stream")),"invalid_capture")
+            if "windowID" in args:
+                check(type(args["windowID"]) is int and 0 < args["windowID"] < 2**32 and args.get("capture"),"invalid_window")
+            check(not args.get("stream") or args.get("capture"),"capture_required")
             scope = args.get("scope",allowed[0])
         check(isinstance(scope,str) and scope in allowed,"scope_denied")
-        data = self.snapshot(scope)
+        if op=="snapshot" and args.get("capture"):
+            check(self.system=="Darwin","capture_unavailable")
+            data = native("snapshot",dict(scope=scope,capture=True,stream=args.get("stream",False),windowID=args.get("windowID")))
+            if data.get("ok"):
+                check(re.fullmatch("[a-fA-F0-9]{64}",data.get("screenshot_hash","")),"capture_unavailable")
+                from live import clean
+                data["ocr"]=clean(data["ocr"])
+        else:
+            data = self.snapshot(scope)
         if not data.get("ok"):
             return data
         node, = data["nodes"]
@@ -139,13 +151,23 @@ class Accessibility:
         if op=="snapshot":
             node["title"] = node["title"][:128]
             token = uid()
-            self.saved = token,scope,data["focus_fingerprint"],data["root_generation"],digest(self.cfg)
+            self.saved = (token,scope,data["focus_fingerprint"],data["root_generation"],digest(self.cfg),
+                          data.get("tree_hash"),node.get("frame"),data.get("screenshot_hash"))
             return dict(data,state_id=token)
-        check(previous[2:]==(data["focus_fingerprint"],data["root_generation"],digest(self.cfg)),"focus_changed")
+        check(previous[2:7]==(data["focus_fingerprint"],data["root_generation"],digest(self.cfg),data.get("tree_hash"),node.get("frame")),"focus_changed")
         check(args.get("node_id")==node["node_id"] and node["enabled"] and op in node["actions"]
               and self.system=="Darwin","unsupported_action")
-        check(set(args)==FIELDS[op]|{"state_id","node_id"},"invalid_arguments")
-        command = {k:args[k] for k in FIELDS[op]}
+        fields = FIELDS[op]
+        if op=="scroll" and ("x" in args or "y" in args):
+            fields = fields | {"x","y"}
+        check(set(args)==fields|{"state_id","node_id"},"invalid_arguments")
+        if "x" in fields:
+            check(previous[7] and previous[5] and previous[6],"retained_capture_required")
+            x,y,w,h = previous[6]
+            for px,py in ([("x","y"),("toX","toY")] if op=="drag" else [("x","y")]):
+                check(type(args[px]) is int and type(args[py]) is int and
+                      x<=args[px]<x+w and y<=args[py]<y+h,"outside_control")
+        command = {k:args[k] for k in fields}
         if op=="key":
             mods = args["modifiers"]
             check(type(args["code"]) is int and 123<=args["code"]<=126 and isinstance(mods,list)

@@ -1,0 +1,29 @@
+{
+  "trace_id": "B-013709c4a366461e81d1c8e0d52f9c09",
+  "revision": "7ecccd4cedae4c8ca50ec1c94bf99592",
+  "verdict": "blocked",
+  "events": [],
+  "snapshots": [],
+  "command": "VESQ_VERIFY=B sh check.sh",
+  "preflight": {
+    "status": "blocked",
+    "missing": [
+      "accessibility",
+      "screenRecording",
+      "inputMonitoring",
+      "postEvent"
+    ],
+    "permissions": {
+      "postEvent": false,
+      "inputMonitoring": false,
+      "microphone": false,
+      "accessibility": false,
+      "speechRecognition": false,
+      "screenRecording": false
+    },
+    "ok": false,
+    "trace_id": "ECC46B71-6BD0-4BEB-92BD-28F25CF31EB4",
+    "error": "inactive_or_locked"
+  },
+  "reason": "B preflight inactive_or_locked"
+}

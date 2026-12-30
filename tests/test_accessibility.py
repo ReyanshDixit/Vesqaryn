@@ -50,3 +50,34 @@ class SemanticPolicy(unittest.TestCase):
         self.cancel.set()
         self.assertFalse(self.target.call("type_text",args,self.cancel)["ok"],"cancelled input")
         self.native.assert_not_called()
+
+    def test_tree_and_capture_binding(self):
+        self.node.update(frame=[30,40,300,200],actions=["click","drag","move","scroll"])
+        self.view.update(tree_hash="first")
+        state = self.action()
+        result = self.target.call("click",dict(state,x=60,y=80),self.cancel)
+        self.assertEqual(result["error"],"retained_capture_required","AX alone must not authorize a click")
+        self.native.return_value = dict(self.view,screenshot_hash="a"*64,ocr="password: SAMPLE")
+        snap = self.target.call("snapshot",{"capture":True},self.cancel)
+        self.assertEqual(snap["ocr"],"[redacted]","sensitive OCR must be filtered")
+        args = dict(state_id=snap["state_id"],node_id="focused",x=60,y=80)
+        self.view["tree_hash"]="changed"
+        self.assertEqual(self.target.call("click",args,self.cancel)["error"],"focus_changed",
+                         "tree change must invalidate the captured target")
+        self.assertEqual(self.native.call_count,1,"only capture can reach native helper")
+
+    def test_pointer_endpoints(self):
+        self.node.update(frame=[30,40,300,200],actions=["click","drag","move","scroll"])
+        self.view.update(tree_hash="first")
+        def observe():
+            self.native.return_value = dict(self.view,screenshot_hash="a"*64,ocr="Hello World")
+            snap = self.target.call("snapshot",{"capture":True},self.cancel)
+            self.assertTrue(snap["ok"],"capture precondition")
+            return dict(state_id=snap["state_id"],node_id="focused",x=60,y=80)
+        bad = self.target.call("drag",dict(observe(),toX=900,toY=120),self.cancel)
+        self.assertEqual(bad["error"],"outside_control","drag cannot leave retained frame")
+        for op,fields in [("drag",dict(toX=90,toY=110)),("click",{}),("move",{}),("scroll",dict(dy=1))]:
+            args = observe() | fields
+            self.native.return_value = {"ok":True}
+            self.assertTrue(self.target.call(op,args,self.cancel)["ok"],"approved in-bounds target")
+            self.assertFalse(self.target.call(op,args,self.cancel)["ok"],"pointer grant must be consumed")
