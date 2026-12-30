@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 from threading import Event, Thread
 import unittest
 
-from journal import Journal
+from journal import Journal, digest
 from live import Turn, unresolved
 from planner import DEFAULT
 from target import dispatch
@@ -69,10 +69,36 @@ class LiveBrowser(unittest.TestCase):
                 self.assertEqual(event[0], state, event[1])
                 return event[1:]
 
+    def journal_trace(self):
+        with self.j.tx() as db:
+            task = self.j.get(db, self.turn.key)
+            rows = db.execute("SELECT event,detail FROM events WHERE task=? ORDER BY rowid",
+                              (task["id"],)).fetchall()
+        events = [(name,json.loads(raw)) for name,raw in rows]
+        self.assertTrue(events and all(e["revision"] == task["revision"] for _,e in events),
+                        "D1 journal events must bind to the same task revision")
+        return task, events
+
+    def snapshot(self, src, go, change="Change"):
+        controls = [(c["selector"],c["label"]) for c in src["controls"] if c["visible"]]
+        self.assertEqual(controls, [("#go",go),("#change",change)],
+                         "D2 visible DOM buttons must match exactly and be unique")
+        self.assertEqual(src["tab"], self.tab, "D2 tab identity must remain bound")
+        self.assertRegex(src["observation"], "^[a-f0-9]{64}$",
+                         "D2 each snapshot must have a valid CDP observation ID")
+        return dict(observation=src["observation"], visible_buttons=controls)
+
     def test_act_recheck(self):
         preview, token = self.expect("act")
         self.assertNotIn("private@example.org", preview)
         self.assertIn("[redacted]", preview)
+        prior = json.loads(preview)
+        before = self.snapshot(prior["observed"],"Go")
+        bound = dict(op="click",selector="#go",observation=before["observation"],tab=self.tab)
+        self.assertEqual(prior["exact_action"]["args"],bound,
+                         "D3 approved click must bind to the original selector and observation")
+        self.assertEqual(self.snapshot(self.read(),"Go"),before,
+                         "D3 target cannot change before grant")
         self.assertNotIn("Count", self.read()["text"])
         self.turn.answer(dict(op="act", token=token))
         evidence, confirmation = self.expect("verify")
@@ -85,6 +111,35 @@ class LiveBrowser(unittest.TestCase):
         self.assertIn("Count 1", self.read()["text"])
         self.assertFalse(unresolved(self.j))
         self.assertNotIn(b"private@example.org", self.j.db.read_bytes())
+        self.assertEqual(result["before"],prior["observed"],"D4 approved source must survive dispatch")
+        after = self.snapshot(result["after"],"Count 1")
+        self.assertNotEqual(before["observation"],after["observation"],
+                            "D4 click must yield a new DOM fingerprint")
+        self.assertEqual(self.snapshot(self.read(),"Count 1"),after,
+                         "D4 independent CDP recheck must confirm exactly one click")
+        task, events = self.journal_trace()
+        names = ["proposed","approval","approve","dispatched","observed","review","operator_verified"]
+        self.assertEqual([name for name,_ in events if name in names],names,
+                         "D5 dispatch requires one approval, one result and one verification")
+        details = dict(events)
+        self.assertEqual([s["args"] for s in task["plan"]],[bound],
+                         "D5 journal plan must match operator preview")
+        step = task["plan"][0]
+        self.assertEqual(details["approve"]["decision"],self.j.binding(task,step),
+                         "D5 approval must authenticate the persisted plan revision")
+        oid = details["observed"]["observation"]
+        operation = details["observed"]["operation"]
+        self.assertEqual(details["dispatched"]["operations"],{step["id"]:operation},
+                         "D5 operation ID must match sole dispatched step")
+        self.assertEqual(task["evidence"][oid]["operation"],operation,
+                         "D5 journal evidence must link to dispatched operation")
+        hashes = [details[k]["source"] for k in ("proposed","operator_verified")]
+        self.assertEqual(hashes,[digest(result[k]) for k in ("before","after")],
+                         "D5 journal source hashes must match both observed DOM views")
+        print("VESQ_D_TRACE="+json.dumps(dict(trace_id=task["id"], revision=task["revision"],
+              operation=operation, evidence_id=oid, step=step["id"], events=names,
+              before=before, approved=bound, after=after, source_hashes=hashes,
+              rechecked=True),separators=(",",":")),flush=True)
 
     def test_cancel_rejects_old_approval(self):
         _, token = self.expect("act")
@@ -94,11 +149,22 @@ class LiveBrowser(unittest.TestCase):
         self.assertNotIn("Count", self.read()["text"])
 
     def test_stale_target(self):
-        _, token = self.expect("act")
+        preview, token = self.expect("act")
+        before = self.snapshot(json.loads(preview)["observed"],"Go")
         self.invoke("click", tab=self.tab, selector="#change", observation=self.read()["observation"])
         self.turn.answer(dict(op="act", token=token))
         self.assertIn("Target changed", self.expect("halted")[0])
         self.assertNotIn("Count", self.read()["text"])
+
+        after = self.snapshot(self.read(),"Go","Updated")
+        self.assertNotEqual(before["observation"],after["observation"],
+                            "D6 fixture must invalidate the original observation")
+        task, events = self.journal_trace()
+        self.assertFalse(any(n=="dispatched" for n,_ in events) or task["evidence"],
+                         "D6 stale observation must never authorize dispatch")
+        print("VESQ_D_TRACE="+json.dumps(dict(trace_id=task["id"], revision=task["revision"],
+              before=before, after=after, rejected_selector="#go", dispatches=0,
+              reason="Target changed"),separators=(",",":")),flush=True)
 
     def test_interrupted_review_requires_reconciliation(self):
         _, token = self.expect("act")

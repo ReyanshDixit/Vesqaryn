@@ -3,6 +3,14 @@
 set -eu
 cd "$(dirname "$0")/.."
 browser=${1:-google-chrome}
+if [ "$#" -eq 0 ] && [ "$(uname -s)" = Darwin ]; then
+    for candidate in "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
+        "$HOME"/Library/Caches/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-*/chrome-headless-shell \
+        "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser"; do
+        if [ -x "$candidate" ]; then browser=$candidate; break; fi
+    done
+fi
+printf 'Branch D isolated browser: %s\n' "${browser##*/}"
 profile=$(mktemp -d)
 cleanup() {
     if [ -n "${pid:-}" ]; then
@@ -21,7 +29,7 @@ pid=$!
 count=0
 while [ ! -s "$profile/DevToolsActivePort" ]; do
     if ! kill -0 "$pid" 2>/dev/null || [ "$count" -ge 100 ]; then
-        echo "Could not start isolated Chromium" >&2
+        echo "Invariant D0 failed: no isolated Chromium CDP port" >&2
         exit 1
     fi
     sleep .1
