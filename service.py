@@ -172,6 +172,7 @@ class TargetService:
             require("op" not in args)
             if kind == "terminal":
                 require(op in ("execute","execute-async"))
+                args = {"timeout":min(30,self.cfg["seconds"]),**args}
                 validate([dict(id=step,kind=kind,args=dict(args,op="run"),after=[])],self.cfg)
             elif kind == "browser":
                 require(op in ("open","state","click","fill","select","scroll","navigate","close"))
