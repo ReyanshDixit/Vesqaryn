@@ -1,0 +1,53 @@
+{
+    "assertions": [
+        "real built-in input",
+        "matched final speech draft",
+        "no start without review",
+        "microphone released"
+    ],
+    "audio_retained": false,
+    "command": "VESQ_VERIFY=A sh check.sh",
+    "devices": [],
+    "draft": null,
+    "evidence": "docs/native/A.json",
+    "listener_enabled": false,
+    "permissions": {
+        "Microphone": "denied",
+        "Speech Recognition": "denied"
+    },
+    "postconditions": {
+        "listener_off": true
+    },
+    "preconditions": {
+        "default_builtin_mic": false,
+        "enumeration_status": 0,
+        "isolated_operator_opt_in": false,
+        "mic_authorized": false,
+        "speech_authorized": false,
+        "unlocked": false
+    },
+    "reason": "Physical microphone precondition violated: inactive_or_locked, no observable default built-in input, isolated recording consent absent, Speech Recognition=denied, Microphone=denied",
+    "recording": {
+        "buffers": 0,
+        "channels": 0,
+        "duration_s": 0,
+        "frames": 0,
+        "rms": 0,
+        "sample_rate": 0,
+        "stable_format": true
+    },
+    "release_confirmed": null,
+    "remaining_risk": "Requires unlocked Aqua, physical input, local en-US speech and operator consent. UI approval interaction is outside this probe.",
+    "revision": "bff45441c37cc7f1e3c8805dd45747f5210becd4",
+    "source_sha256": "ad4fbc3ac78c4024b1f93a8b0895a3cbbd2e5cc78b9e0104b19c7340d29b5492",
+    "stages": {
+        "enumeration": "completed",
+        "input": "unverified",
+        "recognition": "unverified",
+        "review": "unverified"
+    },
+    "trace_id": "A-52EA1F97-020C-491B-BC3C-3A1833C39B6D",
+    "transcript": null,
+    "utc": "2026-12-30T15:03:51Z",
+    "verdict": "blocked"
+}

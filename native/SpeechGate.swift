@@ -2,7 +2,138 @@ import SwiftUI
 import Speech
 import AVFoundation
 
-/// One utterance per recognition request. No partial transcript enters the UI.
+import CoreAudio
+import AudioToolbox
+
+struct PCMReading {
+    var frames: UInt64 = 0
+    var buffers: UInt64 = 0
+    var rate = 0.0
+    var channels: UInt32 = 0
+    var stable = true
+    var energy = 0.0
+    var duration: Double { rate > 0 ? Double(frames)/rate : 0 }
+    var rms: Double {
+        guard frames > 0, channels > 0 else { return 0 }
+        return sqrt(energy/(Double(frames)*Double(channels)))
+    }
+    var audible: Bool { stable && buffers > 0 && rms.isFinite && rms > 0 }
+    var evidence: [String:Any] {
+        ["frames":frames,"sample_rate":rate,"channels":channels,"duration_s":duration,
+         "buffers":buffers,"rms":rms.isFinite ? rms : 0,"stable_format":stable]
+    }
+}
+
+final class PCMLevel {
+    private let lock = NSLock()
+    private var reading = PCMReading()
+
+    func snapshot() -> PCMReading {
+        lock.lock()
+        defer { lock.unlock() }
+        return reading
+    }
+
+    func append(_ buffer: AVAudioPCMBuffer) -> Bool {
+        let f = buffer.format
+        guard buffer.frameLength > 0, let samples = buffer.floatChannelData,
+              f.channelCount > 0, f.sampleRate > 0, f.sampleRate.isFinite else { return false }
+        var sum = 0.0
+        for channel in 0..<Int(f.channelCount) {
+            for frame in 0..<Int(buffer.frameLength) {
+                let value = Double(samples[channel][frame * buffer.stride])
+                sum += value * value
+            }
+        }
+        lock.lock()
+        defer { lock.unlock() }
+        if !sum.isFinite || (reading.frames > 0 && (reading.rate != f.sampleRate || reading.channels != f.channelCount)) {
+            reading.stable = false
+            return false
+        }
+        reading.frames += UInt64(buffer.frameLength)
+        reading.buffers += 1
+        reading.channels = f.channelCount
+        reading.rate = f.sampleRate
+        reading.energy += sum
+        return true
+    }
+}
+
+func permissionState() -> [String:String] {
+    func name(_ value: AVAuthorizationStatus) -> String {
+        switch value {
+        case .notDetermined: return "notDetermined"
+        case .authorized: return "authorized"
+        case .restricted: return "restricted"
+        case .denied: return "denied"
+        @unknown default: return "unknown"
+        }
+    }
+    let speech: String
+    switch SFSpeechRecognizer.authorizationStatus() {
+    case .notDetermined: speech = "notDetermined"
+    case .authorized: speech = "authorized"
+    case .restricted: speech = "restricted"
+    case .denied: speech = "denied"
+    @unknown default: speech = "unknown"
+    }
+    return ["Microphone":name(AVCaptureDevice.authorizationStatus(for:.audio)),"Speech Recognition":speech]
+}
+
+func engineDevice(_ node: AVAudioInputNode) -> AudioDeviceID? {
+    guard let unit = node.audioUnit else { return nil }
+    var id = AudioDeviceID(0)
+    var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+    guard AudioUnitGetProperty(unit,kAudioOutputUnitProperty_CurrentDevice,
+                               kAudioUnitScope_Global,0,&id,&size) == noErr else { return nil }
+    return id
+}
+
+func scalar<T>(_ id: AudioObjectID, _ selector: AudioObjectPropertySelector, _ initial:T,
+               _ scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> T? {
+    var a = AudioObjectPropertyAddress(mSelector:selector,mScope:scope,mElement:0)
+    var n = UInt32(MemoryLayout<T>.size)
+    var value = initial
+    let code = withUnsafeMutableBytes(of:&value) {
+        AudioObjectGetPropertyData(id, &a, 0, nil, &n, $0.baseAddress!)
+    }
+    return code == noErr ? value : nil
+}
+
+let systemAudio = AudioObjectID(kAudioObjectSystemObject)
+func defaultInput() -> AudioObjectID? {
+    scalar(systemAudio,kAudioHardwarePropertyDefaultInputDevice,AudioObjectID(0))
+}
+
+func devices() -> (OSStatus,[[String:Any]]) {
+    var a = AudioObjectPropertyAddress(mSelector:kAudioHardwarePropertyDevices,
+                                     mScope:kAudioObjectPropertyScopeGlobal,mElement:0)
+    var size: UInt32 = 0
+    var rc = AudioObjectGetPropertyDataSize(systemAudio,&a,0,nil,&size)
+    guard rc == noErr, size > 0 else { return (rc,[]) }
+    var list = [AudioObjectID](repeating:0,count:Int(size)/MemoryLayout<AudioObjectID>.size)
+    rc = list.withUnsafeMutableBytes { AudioObjectGetPropertyData(systemAudio,&a,0,nil,&size,$0.baseAddress!) }
+    guard rc == noErr else { return (rc,[]) }
+    list = Array(list.prefix(Int(size)/MemoryLayout<AudioObjectID>.size))
+    let selected = defaultInput()
+    return (rc, list.enumerated().map { index,id -> [String:Any] in
+        let f = scalar(id,kAudioDevicePropertyStreamFormat,AudioStreamBasicDescription(),
+                       kAudioDevicePropertyScopeInput)
+        return ["index":index, "device_id":id, "default_input":id == selected,
+                "built_in":scalar(id,kAudioDevicePropertyTransportType,UInt32(0)) == kAudioDeviceTransportTypeBuiltIn,
+                "sample_rate":f?.mSampleRate ?? 0,"input_channels":f?.mChannelsPerFrame ?? 0]
+    })
+}
+
+func unlocked() -> Bool {
+    let s = CGSessionCopyCurrentDictionary() as? [String:Any]
+    return s?[kCGSessionOnConsoleKey as String] as? Bool == true &&
+           s?[kCGSessionLoginDoneKey as String] as? Bool == true &&
+           s?["CGSSessionScreenIsLocked"] as? Bool != true
+}
+
+
 struct SpeechGate {
     private var interrupted: String?
 
@@ -42,6 +173,16 @@ final class Listener: ObservableObject {
     @Published private(set) var listening = false
     var onCommand: (String, String) -> Void = { _, _ in }
 
+    private(set) var selected: AudioDeviceID?
+    private(set) var level = PCMLevel()
+    private(set) var trace = UUID()
+    private(set) var block: [String:String] = [:]
+    private(set) var installed = 0
+    private(set) var removed = 0
+    var released: Bool {
+        !audio.isRunning && !tapped && !listening && speech == nil && request == nil &&
+            watchdog == nil && installed == removed
+    }
     private let audio = AVAudioEngine()
     private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
     private var speech: SFSpeechRecognitionTask?
@@ -55,19 +196,17 @@ final class Listener: ObservableObject {
     private var finishing: ContinuousClock.Instant?
 
     private var available: Bool {
-        let session = CGSessionCopyCurrentDictionary() as? [String: Any]
         return SpeechGate.available(
             microphone: AVCaptureDevice.authorizationStatus(for: .audio) == .authorized,
             speech: SFSpeechRecognizer.authorizationStatus() == .authorized,
             onDevice: recognizer?.supportsOnDeviceRecognition == true && recognizer?.isAvailable == true,
-            unlocked: session?[kCGSessionOnConsoleKey as String] as? Bool == true &&
-                session?["CGSSessionScreenIsLocked"] as? Bool != true)
+            unlocked: unlocked() && selected == defaultInput())
     }
 
     private func closeUtterance() {
         generation = UUID()
         audio.stop()
-        if tapped { audio.inputNode.removeTap(onBus: 0); tapped = false }
+        if tapped { audio.inputNode.removeTap(onBus: 0); tapped = false; removed += 1 }
         if finishing == nil { request?.endAudio() }
         speech?.cancel()
         speech = nil
@@ -85,35 +224,66 @@ final class Listener: ObservableObject {
         status = reason
     }
 
+    private func deny(_ name:String, _ reason:String) {
+        block = ["trace_id":trace.uuidString, "state":"blocked", "permission":name, "reason":reason]
+        stop(name + " · " + reason)
+    }
+
     func enable() {
         stop()
+        trace = UUID()
+        block = [:]
+        installed = 0
+        removed = 0
+        level = PCMLevel()
+        guard unlocked() else { return deny("Aqua","inactive_or_locked") }
         listening = true
         status = "Checking microphone and speech permissions"
-        let id = generation
-        AVCaptureDevice.requestAccess(for: .audio) { granted in
-            DispatchQueue.main.async {
-                guard id == self.generation else { return }
-                guard granted else { return self.stop("Microphone denied. Check Privacy & Security.") }
-                SFSpeechRecognizer.requestAuthorization { auth in
-                    DispatchQueue.main.async {
-                        guard id == self.generation else { return }
-                        guard auth == .authorized else {
-                            return self.stop("Speech Recognition denied. Check Privacy & Security.")
-                        }
-                        self.deadline = .now + .seconds(300)
-                        self.watchdog = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) {
-                            [weak self] _ in self?.check()
-                        }
-                        self.begin()
-                    }
-                }
+        authorize(generation)
+    }
+
+    private func authorize(_ id:UUID) {
+        guard id == generation else { return }
+        guard unlocked() else { return deny("Aqua","inactive_or_locked") }
+        let states = permissionState()
+        if states["Microphone"] == "notDetermined" {
+            AVCaptureDevice.requestAccess(for:.audio) { _ in
+                DispatchQueue.main.async { self.authorize(id) }
             }
+            return
         }
+        guard states["Microphone"] == "authorized" else { return deny("Microphone",states["Microphone"]!) }
+        if states["Speech Recognition"] == "notDetermined" {
+            SFSpeechRecognizer.requestAuthorization { _ in
+                DispatchQueue.main.async { self.authorize(id) }
+            }
+            return
+        }
+        guard states["Speech Recognition"] == "authorized" else {
+            return deny("Speech Recognition",states["Speech Recognition"]!)
+        }
+        let (code,inputs) = devices()
+        guard let device = defaultInput(), device != 0, code == noErr,
+              inputs.contains(where: { $0["device_id"] as? AudioDeviceID == device &&
+                  ($0["input_channels"] as? UInt32 ?? 0) > 0 }) else {
+            return deny("CoreAudio","default_input_unavailable")
+        }
+        selected = device
+        deadline = .now + .seconds(300)
+        watchdog = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) {
+            [weak self] _ in self?.check()
+        }
+        begin()
     }
 
     private func check() {
         guard ContinuousClock.now < deadline else { return stop("Five minutes elapsed. Microphone off.") }
-        guard available else { return stop("Local speech or unlocked session unavailable") }
+        for (name,state) in permissionState() where state != "authorized" { return deny(name,state) }
+        guard unlocked() else { return deny("Aqua","inactive_or_locked") }
+        guard selected == defaultInput(), engineDevice(audio.inputNode) == selected else {
+            return deny("CoreAudio","input_changed")
+        }
+        guard available else { return deny("Speech Recognition","local_recognizer_unavailable") }
         if let finishing {
             if finishing.duration(to: .now) > .seconds(4) { stop("Recognition timed out") }
         } else if !audio.isRunning {
@@ -122,7 +292,7 @@ final class Listener: ObservableObject {
             // Request a final result rather than using an incomplete hypothesis as a draft.
             finishing = .now
             audio.stop()
-            if tapped { audio.inputNode.removeTap(onBus: 0); tapped = false }
+            if tapped { audio.inputNode.removeTap(onBus: 0); tapped = false; removed += 1 }
             request?.endAudio()
             status = "Finishing utterance locally"
         }
@@ -130,11 +300,14 @@ final class Listener: ObservableObject {
 
     private func begin() {
         guard available, let recognizer, ContinuousClock.now < deadline else {
-            return stop("Local English speech unavailable. Type instead.")
+            return deny("Speech Recognition","on_device_en_US_unavailable")
         }
         let node = audio.inputNode
         let format = node.outputFormat(forBus: 0)
-        guard format.channelCount > 0, format.sampleRate > 0 else { return stop("No audio input") }
+        guard format.channelCount > 0, format.sampleRate > 0, format.commonFormat == .pcmFormatFloat32,
+              let selected, engineDevice(node) == selected else { return deny("CoreAudio","default_input_mismatch") }
+        let meter = PCMLevel()
+        level = meter
         let r = SFSpeechAudioBufferRecognitionRequest()
         r.requiresOnDeviceRecognition = true
         r.shouldReportPartialResults = true
@@ -158,6 +331,9 @@ final class Listener: ObservableObject {
                     command.append(word.substring)
                 }
                 if let (op, text) = self.gate.accept(command.joined(separator: " "), final: result.isFinal) {
+                    guard meter.snapshot().audible, engineDevice(node) == selected else {
+                        return self.deny("Microphone","missing_nonzero_pcm_or_device_changed")
+                    }
                     self.onCommand(op, text)
                     if op == "stop" { return self.stop() }
                 }
@@ -166,9 +342,12 @@ final class Listener: ObservableObject {
                 self.begin()
             }
         }
-        node.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in r.append(buffer) }
+        node.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
+            if meter.append(buffer) { r.append(buffer) }
+        }
+        installed += 1
         tapped = true
         do { try audio.start(); status = "Listening on device · Hey Pilot" }
-        catch { stop("Microphone unavailable") }
+        catch { deny("Microphone","engine_start_failed") }
     }
 }
