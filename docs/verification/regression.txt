@@ -1,0 +1,30 @@
+Python 3.14.7
+Darwin x86_64
+test_live_model (test_channel.Protocol.test_live_model) ... skipped 'requires operator-selected live model'
+test_boundary (test_extensions.Extensions.test_boundary) ... skipped 'requires local digest-pinned Docker image'
+test_echo (test_extensions.Extensions.test_echo) ... skipped 'requires trusted MCP server with echo'
+test_act_recheck (test_live_browser.LiveBrowser.test_act_recheck) ... skipped 'requires disposable Chromium'
+test_cancel_rejects_old_approval (test_live_browser.LiveBrowser.test_cancel_rejects_old_approval) ... skipped 'requires disposable Chromium'
+test_interrupted_review_requires_reconciliation (test_live_browser.LiveBrowser.test_interrupted_review_requires_reconciliation) ... skipped 'requires disposable Chromium'
+test_stale_target (test_live_browser.LiveBrowser.test_stale_target) ... skipped 'requires disposable Chromium'
+Ran 63 tests in 19.893s
+OK (skipped=7)
+ℹ tests 4
+ℹ pass 2
+ℹ fail 0
+ℹ skipped 2
+ProductName:		macOS
+ProductVersion:		26.7.3
+BuildVersion:		25G416
+Target: x86_64-apple-macosx26.0
+desktop: Mach-O 64-bit executable x86_64
+Vesqaryn.app/Contents/MacOS/Voice: Mach-O 64-bit executable x86_64
+Info.plist: OK
+{"ok":false,"error":"observation_required"}
+{"ok":false,"error":"unknown_action"}
+{"ok":false,"error":"invalid_or_unavailable"}
+{'ok': False, 'error': 'inactive_or_locked'}
+Speech command and permission gate checks passed
+{"case": "cold_cli_doctor", "n": 25, "p50_ms": 278.49, "p95_ms": 300.6, "parent_cpu_s": 0.06, "parent_maxrss": 21921792}
+{"case": "warm_create_and_run_system_info", "n": 25, "p50_ms": 9.52, "p95_ms": 13.05, "parent_cpu_s": 0.273, "parent_maxrss": 24850432}
+check.sh exit 0

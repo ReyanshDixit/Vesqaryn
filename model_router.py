@@ -1,10 +1,12 @@
 """Role-bound model transport. No fallback, redirects or implicit retries."""
+from contextvars import ContextVar
 import http.client
 import json
 import os
 import re
 from urllib.parse import urlsplit
 
+request_key = ContextVar("request_key", default=None)
 ROLES = ("planner", "vision", "probe")
 NVIDIA = "https://integrate.api.nvidia.com/v1"
 
@@ -99,7 +101,9 @@ def completion(cfg, make_payload, *, role="planner"):
     headers = {"Content-Type":"application/json"}
     if p.get("key_env"):
         require(u.scheme=="https","credentials require HTTPS")
-        token = os.environ.get(p["key_env"],"").strip()
+        token = request_key.get()
+        if token is None:
+            token = os.environ.get(p["key_env"],"").strip()
         require(token and token.isascii() and token.isprintable(), "provider key missing or invalid")
         headers["Authorization"] = "Bearer " + token
     payload = make_payload(p)

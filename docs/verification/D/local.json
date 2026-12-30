@@ -1,0 +1,21 @@
+{
+  "trace_id": "5f55adfaa0fb4bffa528a69df7a21ff9",
+  "command": "VESQ_VERIFY=D sh check.sh",
+  "revision": {
+    "tests/test_live_browser.py": "4053eded71b3746983101dc128e39665cc2add0e20784ec201d974c639f277fd",
+    "tests/run_live_browser.sh": "30e81bf643b4f147537747d8953b7f8c37d6a4ef122907b8c11fa79e7f8323bf"
+  },
+  "preconditions": [
+    "Darwin",
+    "x86_64",
+    "Branch D isolated browser: chrome-headless-shell"
+  ],
+  "assertions": [
+    "D0 isolated Chromium supplies a CDP port"
+  ],
+  "exit_code": 1,
+  "verdict": "blocked",
+  "evidence": "chrome-headless-shell stopped with Trace/BPT trap 5 before DevToolsActivePort appeared",
+  "postconditions": "No tab opened via CDP, no browser test run",
+  "remaining_risk": "Mac CDP not verified"
+}

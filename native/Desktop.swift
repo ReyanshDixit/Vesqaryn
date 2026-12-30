@@ -1,6 +1,7 @@
 import AppKit
 import ScreenCaptureKit
 import CryptoKit
+import Vision
 import Carbon.HIToolbox
 
 typealias Object = [String:Any]
@@ -9,6 +10,8 @@ struct Command: Decodable {
     let op: String
     var context: String?
     var capture: Bool?
+    var scope: String?
+    var windowID: CGWindowID?
     var x,y,toX,toY,dy,code: Int?
     var text: String?
 }
@@ -55,13 +58,21 @@ private func focus(_ pid: pid_t) throws -> Object {
     let identifier = attribute(control,"AXIdentifier") as? String ?? ""
     let title = attribute(window,"AXTitle") as? String ?? ""
     let windowID = attribute(window,"AXIdentifier") as? String ?? ""
-    let signature = try digest(["window":w,"title":title,"windowID":windowID,
+    var selection = [Int]()
+    if let selected = attribute(control,"AXSelectedTextRange"),
+       CFGetTypeID(selected) == AXValueGetTypeID() {
+        var range = CFRange()
+        if AXValueGetValue(selected as! AXValue,.cfRange,&range) {
+            selection = [range.location,range.length]
+        }
+    }
+    let signature = try digest(["selection":selection,"window":w,"title":title,"windowID":windowID,
                                 "bounds":b,"id":identifier,"label":label,"role":role,"subrole":subrole])
     let sensitive = [subrole,label,identifier].joined(separator:" ").range(
         of:"secure|password|secret|token|passcode|credential|credit.?card|otp",
         options:[.regularExpression,.caseInsensitive]) != nil
     let editable = role == "AXTextArea" || (role == "AXTextField" && subrole == "AXSearchField")
-    return ["focus":signature,"inputAllowed":!sensitive,
+    return ["windowBounds":w,"focus":signature,"inputAllowed":!sensitive,
             "typingAllowed":!sensitive && editable && attribute(control,"AXEnabled") as? Bool == true]
 }
 
@@ -101,6 +112,92 @@ func environment() throws -> Object {
             "screenRecording":CGPreflightScreenCaptureAccess(),"accessibility":AXIsProcessTrusted()]
 }
 
+// Only the exact frontmost window is eligible. Never fall back to a display.
+// Cursor motion while returning to the app does not invalidate keyboard input.
+// Selection, process, window identity, focus and geometry remain bound.
+private struct ScopedWindow {
+    let id: CGWindowID
+    let context: String
+    let pid: pid_t
+    let frame: CGRect
+
+    init(_ env: Object, _ bundle: String) throws {
+        guard AXIsProcessTrusted() else { throw Fault("accessibility_required") }
+        guard CGPreflightScreenCaptureAccess() else { throw Fault("screen_recording_required") }
+        guard !bundle.isEmpty, bundle != "unknown", env["app"] as? String == bundle,
+              let process = env["pid"] as? pid_t else { throw Fault("wrong_application") }
+        guard !IsSecureEventInputEnabled(),
+              let focus = env["focusState"] as? Object, focus["inputAllowed"] as? Bool == true,
+              let rect = focus["windowBounds"] as? [Double], rect.count == 4,
+              let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly,.excludeDesktopElements],
+                                                       kCGNullWindowID) as? [Object]
+            else { throw Fault("unsafe_or_missing_focus") }
+        let bounds = CGRect(x:rect[0],y:rect[1],width:rect[2],height:rect[3])
+        let candidates = windows.compactMap { row -> CGWindowID? in
+            guard row[kCGWindowOwnerPID as String] as? pid_t == process,
+                  row[kCGWindowLayer as String] as? Int == 0,
+                  let info = row[kCGWindowBounds as String] as? Object,
+                  CGRect(dictionaryRepresentation:info as CFDictionary) == bounds
+                else { return nil }
+            return row[kCGWindowNumber as String] as? CGWindowID
+        }
+        guard candidates.count == 1, let number = candidates.first else {
+            throw Fault("ambiguous_or_missing_window")
+        }
+        id = number
+        pid = process
+        frame = bounds
+        var state = env
+        state.removeValue(forKey:"pointer")
+        state["windowID"] = id
+        context = "window-" + (try digest(state))
+    }
+}
+
+private func scopedObservation(_ bundle: String, _ expected: CGWindowID?) async throws -> Object {
+    let env = try environment()
+    let target = try ScopedWindow(env,bundle)
+    guard expected == nil || expected == target.id else { throw Fault("window_changed") }
+    let content = try await SCShareableContent.excludingDesktopWindows(true,onScreenWindowsOnly:true)
+    guard let window = content.windows.first(where: { $0.windowID == target.id }),
+          window.owningApplication?.processID == target.pid,
+          window.owningApplication?.bundleIdentifier == bundle, window.frame == target.frame,
+          window.isOnScreen, window.frame.width <= 8192, window.frame.height <= 8192
+        else { throw Fault("window_unavailable") }
+    let filter = SCContentFilter(desktopIndependentWindow:window)
+    let cfg = SCStreamConfiguration()
+    cfg.showsCursor = false
+    cfg.ignoreShadowsSingleWindow = true
+    let scale = min(2.0, 2560.0 / max(window.frame.width,window.frame.height))
+    cfg.width = max(1,Int(window.frame.width * scale))
+    cfg.height = max(1,Int(window.frame.height * scale))
+    func recheck() throws {
+        guard try ScopedWindow(environment(),bundle).context == target.context
+            else { throw Fault("changed_during_capture") }
+    }
+    try recheck()
+    let image = try await SCScreenshotManager.captureImage(contentFilter:filter,configuration:cfg)
+    try recheck()
+    let recognition = VNRecognizeTextRequest()
+    recognition.recognitionLevel = .accurate
+    recognition.usesLanguageCorrection = false
+    try VNImageRequestHandler(cgImage:image).perform([recognition])
+    var text = ""
+    for item in recognition.results ?? [] {
+        if let line = item.topCandidates(1).first?.string {
+            if !text.isEmpty { text.append("\n") }
+            text += line
+            if text.utf8.count >= 4096 { break }
+        }
+    }
+    try recheck()
+    let focus = env["focusState"] as! Object
+    let ops = focus["typingAllowed"] as? Bool == true ? ["text","key"] : []
+    return ["ok":true,"screenRecording":true,"accessibility":true,"app":bundle,"bundle":bundle,"windowID":target.id,
+            "context":target.context,"focusState":focus,"operations":ops,
+            "ocr":String(decoding:text.utf8.prefix(4096),as:UTF8.self)]
+}
+
 func point(_ x:Int?, _ y:Int?, _ displays:[Object]) throws -> CGPoint {
     guard let x, let y else { throw Fault("missing_point") }
     let p = CGPoint(x:x,y:y)
@@ -112,9 +209,16 @@ func point(_ x:Int?, _ y:Int?, _ displays:[Object]) throws -> CGPoint {
 
 func act(_ c:Command, _ displays:[Object]) throws {
     let current = try environment()
+    func matches(_ env: Object) throws -> Bool {
+        if c.context?.hasPrefix("window-") == true {
+            guard ["text","key"].contains(c.op), let app = env["app"] as? String else { return false }
+            return try ScopedWindow(env,app).context == c.context
+        }
+        return try digest(env) == c.context
+    }
     guard AXIsProcessTrusted(), CGPreflightScreenCaptureAccess(),
           let state = current["focusState"] as? Object, state["inputAllowed"] as? Bool == true,
-          let pid = current["pid"] as? pid_t, try digest(current) == c.context else { throw Fault("permissions_or_context_changed") }
+          let pid = current["pid"] as? pid_t, try matches(current) else { throw Fault("permissions_or_context_changed") }
     func mouse(_ type:CGEventType,_ p:CGPoint) throws -> CGEvent {
         guard let e = CGEvent(mouseEventSource:nil,mouseType:type,mouseCursorPosition:p,mouseButton:.left)
             else { throw Fault("mouse_failed") }
@@ -138,9 +242,14 @@ func act(_ c:Command, _ displays:[Object]) throws {
             let chars = Array(text.utf16)
             for e in [down,up] { e.keyboardSetUnicodeString(stringLength:chars.count,unicodeString:chars) }
         }
-        guard try digest(environment()) == c.context else { throw Fault("focus_changed") }
-        down.post(tap:.cghidEventTap)
-        up.post(tap:.cghidEventTap)
+        let modifiers: CGEventFlags = [.maskControl,.maskAlternate,.maskCommand,.maskShift,.maskSecondaryFn]
+        guard try matches(environment()), !IsSecureEventInputEnabled(),
+              CGEventSource.flagsState(.combinedSessionState).intersection(modifiers).isEmpty
+            else { throw Fault("focus_or_modifiers_changed") }
+        down.flags = []
+        up.flags = []
+        down.postToPid(pid)
+        up.postToPid(pid)
     case "click","drag","move","scroll":
         let p = try point(c.x,c.y,displays)
         let end = c.op == "drag" ? try point(c.toX,c.toY,displays) : p
@@ -170,14 +279,20 @@ func act(_ c:Command, _ displays:[Object]) throws {
         let c = try JSONDecoder().decode(Command.self,from:input)
         guard ["observe","health","key","text","move","click","drag","scroll"].contains(c.op)
             else { throw Fault("unknown_action") }
+        if let scope = c.scope {
+            guard c.op == "observe", c.capture == false, !scope.isEmpty
+                else { throw Fault("invalid_window_scope") }
+            return try await scopedObservation(scope,c.windowID)
+        }
         if !["observe","health"].contains(c.op) {
+            guard c.capture != true else { throw Fault("use_separate_observe") }
             guard c.context != nil else { throw Fault("observation_required") }
             try act(c,try environment()["displays"] as! [Object])
             try await Task.sleep(for:.milliseconds(180))
         }
         var result = try environment()
         let context = try digest(result)
-        if c.capture == true && c.op != "health" {
+        if c.capture == true && c.op == "observe" {
             guard CGPreflightScreenCaptureAccess() else { throw Fault("screen_recording_required") }
             let content = try await SCShareableContent.excludingDesktopWindows(false,onScreenWindowsOnly:true)
             var screens = [String]()

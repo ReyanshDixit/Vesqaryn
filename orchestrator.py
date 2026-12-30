@@ -13,6 +13,8 @@ def run(store,key):
         while True:
             with store.tx() as c:
                 t = store.get(c,key)
+                if t.get("live") and not getattr(store, "live_owner", False):
+                    raise ValueError("Live tasks require their original app session")
                 if t["active"]:
                     t.update(state="uncertain",approval=None,lost=t["active"],active={})
                     store.save(c,t,"uncertain")
@@ -49,6 +51,8 @@ def run(store,key):
                     # No screenshot bytes in CLI output, notes or durable evidence.
                     if "screens" in result:
                         result["capture_count"] = len(result.pop("screens"))
+                    if t.get("live"):
+                        result = {"ok":result.get("ok") is True}
                     oid = uid()
                     t["evidence"][oid] = dict(operation=op,step=s["id"],revision=t["revision"],
                                               at=time.time(),result=result)

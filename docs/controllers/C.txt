@@ -1,0 +1,15 @@
+v24.21.0
+✔ explicit loopback and strict field schema (2.72248ms)
+✔ control references bind to one observation (0.638752ms)
+﹣ dedicated live Chrome round trip (0.176803ms) # SKIP
+﹣ Live session against isolated Chrome (0.162729ms) # SKIP
+✔ select schema refuses frame, shadow and unsafe option references (1.601654ms)
+﹣ dedicated Chrome read-only regions, select and refusal boundaries (0.243131ms) # SKIP
+ℹ tests 6
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 3
+ℹ todo 0
+ℹ duration_ms 205.082122

@@ -12,8 +12,9 @@ export function validate(a, endpoint) {
   check(/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/.test(endpoint) &&
     Number(endpoint.split(':')[2]) <= 65535, 'explicit loopback VESQ_CDP required')
   const fields = {tabs:[], open:['url'], observe:[], close:[], navigate:['url'],
-    click:['selector'], fill:['selector','text'], scroll:['dy']}
+    click:['selector'], select:['selector','value'], fill:['selector','text'], scroll:['dy']}
   check(a && typeof a.op === 'string' && Object.hasOwn(fields,a.op), 'unsupported operation')
+  check(!('frame' in a || 'shadow' in a),'frame and shadow controls are read-only')
   const keys = ['op', ...fields[a.op]]
   if (!['tabs','open'].includes(a.op)) keys.push('tab')
   if (!['tabs','open','observe'].includes(a.op)) keys.push('observation')
@@ -28,6 +29,8 @@ export function validate(a, endpoint) {
     try { u = new URL(a.url) } catch { throw Error('invalid URL') }
     check(!u.username && !u.password,'embedded credentials')
   }
+  if ('value' in a) check(typeof a.value === 'string' && a.value.length > 0 &&
+    a.value.length <= 256 && !/[\x00-\x1f\x7f]/.test(a.value),'invalid option value')
   if ('selector' in a) check(typeof a.selector === 'string' &&
     (/^#[a-zA-Z_][a-zA-Z0-9_-]{0,127}$/.test(a.selector) ||
       (/^@(0|[1-9][0-9]{0,2}):[0-9a-f]{16}$/.test(a.selector) &&
@@ -51,7 +54,12 @@ async function connect(endpoint) {
   const pending = new Map()
   socket.onclose = () => pending.forEach(p => p.reject(Error('session lost')))
   socket.onmessage = event => {
-    const {id,result,error} = JSON.parse(event.data)
+    const {id,result,error,method} = JSON.parse(event.data)
+    if (method === 'Page.javascriptDialogOpening') {
+      pending.forEach(p => p.reject(Error('dialog requires manual review')))
+      pending.clear()
+      return
+    }
     const p = pending.get(id)
     if (!p) return
     pending.delete(id)
@@ -82,7 +90,46 @@ function interact(action, previous) {
   const restricted = n => n.matches('input[type=password],input[type=hidden],input[type=file]') ||
     /pass|secret|token|key|pin|card|otp|code|auth|credential|cvv|cc-|billing|security/i.test(
       [n.id,n.name,n.placeholder,n.autocomplete,n.ariaLabel,label(n)].join(' '))
+  const consequential = /send|submit|checkout|purchase|delete|remove|buy|pay|allow|grant|transfer|share|publish|confirm|approve|login|sign.?in|authorize|upload|download|subscribe|order|account|password|sign.?up|register|profile|save changes/i
   const snapshot = () => {
+    const regions = []
+    const documents = []
+    let blocked = ''
+    let budget = 2000000
+    let elements = 0
+    function inspect(root, path, kind) {
+      if (path.length > 6 || regions.length > 32) throw Error()
+      if (!root) {
+        regions.push({path,kind,readOnly:true,unavailable:true})
+        return
+      }
+      const source = root.documentElement || root
+      const markup = source.outerHTML || source.innerHTML
+      budget -= markup.length
+      if (budget < 0 || (elements += root.querySelectorAll('*').length) > 12000) throw Error()
+      if (root.querySelector('[class*="captcha" i],[id*="captcha" i],iframe[src*="captcha" i],iframe[title*="captcha" i],iframe[src*="challenges.cloudflare.com" i],.cf-turnstile') ||
+          /captcha|verify (?:that )?you.re (?:a )?human|verify (?:that )?you are (?:a )?human/i.test(root.body?.innerText || root.textContent || '')) {
+        blocked = 'captcha requires manual review'
+      } else if (root.querySelector('dialog[open],[role=dialog],[role=alertdialog],[aria-modal=true],permission')) {
+        blocked = 'permission or dialog requires manual review'
+      }
+      if (path.length) {
+        const visible = root.documentElement ? root.body?.innerText || '' :
+          [...root.children].map(n=>n.innerText || '').join(' ')
+        const labels = [...root.querySelectorAll('button,a,input,textarea,select,[role]')]
+          .filter(n=>!n.matches('input[type=hidden]')).slice(0,50)
+          .map(n=>({kind:n.localName,label:restricted(n) ? '' : label(n)}))
+        regions.push({path,kind,readOnly:true,text:visible.slice(0,1024),controls:labels})
+        documents.push([markup,root.URL,root.defaultView?.performance.timeOrigin])
+      }
+      let index = 0
+      for (const el of root.querySelectorAll('*')) {
+        if (el.shadowRoot) inspect(el.shadowRoot,[...path,index],'shadow')
+        if (el.matches('iframe,frame')) inspect(el.contentDocument,[...path,index],'frame')
+        index++
+      }
+    }
+    inspect(document,[],'top')
     if (nodes.length > 1000 || document.documentElement.outerHTML.length > 2000000) throw Error()
     const geometry = nodes.map(n => {
       const {x,y,width,height} = n.getBoundingClientRect()
@@ -99,17 +146,22 @@ function interact(action, previous) {
         n.matches('textarea,input[type=text],input:not([type])') ? 'textbox' :
         n.matches('input[type=search]') ? 'searchbox' : n.localName)
       return [{selector:unique ? '#'+n.id : '@'+index, kind:n.localName,type:n.type,role,
+        options:n.matches('select') && !restricted(n) ?
+          [...n.options].slice(0,100).map(o=>({label:o.label.slice(0,120),selected:o.selected,
+            disabled:o.matches(':disabled'),value:o.value.length<=256 ? o.value : null})) : null,
         label:label(n), disabled:n.matches(':disabled,[aria-disabled=true]'),
         visible:w>0 && h>0 && n.contains(document.elementFromPoint(x+w/2,y+h/2))}]
     })
     const text = document.body.innerText.slice(0,4096)
-    return {html:document.documentElement.outerHTML,geometry,controls,text,url:location.href,
+    const visibility = performance.getEntriesByType('visibility-state').map(e=>[e.name,e.startTime])
+    return {visibility,regions,documents,blocked,html:document.documentElement.outerHTML,geometry,controls,text,url:location.href,
       title:document.title,scrollX,scrollY,width:innerWidth,height:innerHeight,
       focused:document.hasFocus(),active:document.activeElement?.id,ready:document.readyState}
   }
   const state = snapshot()
   if (!action) return state
   if (JSON.stringify(state) !== JSON.stringify(previous) || !state.focused) return 'stale or inactive'
+  if (state.blocked) return state.blocked
   if (action.op === 'scroll') {
     scrollBy({top:action.dy,behavior:'instant'})
     return scrollY !== state.scrollY ? 'ok' : 'no scroll observed'
@@ -118,11 +170,15 @@ function interact(action, previous) {
     ? [nodes[Number(action.selector.slice(1).split(':')[0])]].filter(Boolean)
     : document.querySelectorAll(action.selector)
   const n = matches[0]
+  if (!nodes.includes(n)) return 'target unavailable'
   if (matches.length !== 1 || n.matches(':disabled,[aria-disabled=true]')) return 'target unavailable'
   if (n.closest('[inert],[aria-hidden=true],[aria-disabled=true]') || !n.checkVisibility({
     opacityProperty:true,visibilityProperty:true})) return 'target hidden'
   const r = n.getBoundingClientRect()
   if (!n.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))) return 'target occluded'
+  if (n.matches('iframe,frame') || n.shadowRoot || n.querySelector('iframe,frame')) return 'frame and shadow controls are read-only'
+  if (n.closest('[download]')) return 'download refused'
+  const intent = [label(n),n.id,n.name,n.title,n.href].join(' ')
   if (action.op === 'click') {
     if (!n.matches('button,a[href],[role=button]')) return 'unsupported click'
     if (n.matches('a')) {
@@ -130,14 +186,23 @@ function interact(action, previous) {
       if (url.origin!==location.origin || !/^https?:$/.test(url.protocol) ||
           url.username || url.password || (n.target && n.target!=='_self')) return 'manual action required'
     }
-    const intent = [label(n),n.innerText,n.id,n.name,n.title,n.href].join(' ')
     if (n.form || n.closest('form,[download]') || !label(n) ||
-        /send|submit|checkout|purchase|delete|remove|buy|pay|allow|grant|transfer|share|publish|confirm|approve|login|sign.?in|authorize|upload|download|subscribe|order/i.test(intent))
+        consequential.test(intent+' '+n.innerText))
       return 'manual action required'
     n.click()
+  } else if (action.op==='select') {
+    if (!n.matches('select') || n.multiple || n.form || restricted(n)) return 'restricted field'
+    const candidates = [...n.options].filter(o=>o.value===action.value)
+    if (candidates.length!==1 || candidates[0].index>=100 || candidates[0].matches(':disabled') ||
+        candidates[0].closest('[hidden]')) return 'option unavailable'
+    if (consequential.test([intent,action.value,candidates[0].label].join(' '))) return 'manual action required'
+    n.value = action.value
+    for (const type of ['input','change']) n.dispatchEvent(new Event(type,{bubbles:true}))
+    if (!n.isConnected || n.value!==action.value) return 'selection unconfirmed'
   } else {
     if (!n.matches('input[type=search],input[type=text],input:not([type]),textarea') ||
         n.readOnly || restricted(n)) return 'restricted field'
+    if (consequential.test(intent)) return 'manual action required'
     n.value = action.text
     n.dispatchEvent(new Event('input',{bubbles:true}))
     if (n.value !== action.text) return 'fill unconfirmed'
@@ -162,10 +227,21 @@ async function run(a) {
     if (a.op === 'tabs') return {session,tabs:(await pages()).map(t=>({
       tab:t.targetId,title:t.title.slice(0,256),url:safeUrl(t.url)
     }))}
+    if (a.op==='open') {
+      await send('Browser.setDownloadBehavior',{behavior:'deny'})
+      await send('Browser.grantPermissions',{permissions:[]})
+    }
     const tab = a.op === 'open' ? (await send('Target.createTarget',{url:'about:blank'})).targetId : a.tab
-    check((await pages()).some(t => t.targetId === tab),'session or tab lost')
+    const target = (await pages()).find(t => t.targetId === tab)
+    check(target,'session or tab lost')
+    if (a.op!=='observe' && a.op!=='close') {
+      const {browserContextIds} = await send('Target.getBrowserContexts')
+      const browserContextId = browserContextIds.includes(target.browserContextId) ? target.browserContextId : undefined
+      await send('Browser.setDownloadBehavior',{behavior:'deny',browserContextId})
+    }
     const {sessionId} = await send('Target.attachToTarget',{targetId:tab,flatten:true})
     const call = (method,params) => send(method,params,sessionId)
+    await call('Page.enable')
     const {windowId:window} = await send('Browser.getWindowForTarget',{targetId:tab})
     const frame = async () => (await call('Page.getFrameTree')).frameTree.frame
     const evaluate = async (executionContextId,...args) => {
@@ -181,9 +257,9 @@ async function run(a) {
       const state = await evaluate(id)
       check((await frame()).loaderId===f.loaderId,'page changed during observation')
       const observation = digest([session,tab,window,f.loaderId,state])
-      const {url,title,text,controls,scrollY,focused} = state
+      const {url,title,text,controls,scrollY,focused,regions,blocked} = state
       return {id,state,output:{session,tab,window,observation,url:safeUrl(url),
-        title:title.slice(0,256),text,scrollY,focused,
+        title:title.slice(0,256),text,scrollY,focused,regions,blocked,
         controls:controls.map(c=>c.selector.startsWith('@') ?
           {...c,selector:c.selector+':'+observation.slice(0,16)} : c)}}
     }
@@ -197,6 +273,7 @@ async function run(a) {
         check(!(await pages()).some(t=>t.targetId===tab),'close uncertain')
         return {session,tab,closed:true}
       }
+      check(!before.state.blocked,before.state.blocked)
       if (a.op !== 'navigate') {
         const status = await evaluate(before.id,a,before.state)
         check(status==='ok',status)
@@ -206,7 +283,8 @@ async function run(a) {
     if (a.url) {
       const result = await call('Page.navigate',{url:a.url})
       loader = result.loaderId
-      check(!result.errorText && !result.isDownload,'navigation uncertain')
+      check(!result.isDownload,'download refused')
+      check(!result.errorText,'navigation uncertain')
     }
     // Retry reads only. Never repeat an uncertain input.
     let last

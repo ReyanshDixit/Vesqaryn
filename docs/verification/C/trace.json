@@ -1,0 +1,48 @@
+{
+  "trace_id": "C-2b77dd33ce82413b98208031c5a85f36",
+  "utc": "2026-12-30T10:59:57.790814+00:00",
+  "revision": "b6c1ebb179fd701502d5d594da56d4f10a7ca33f",
+  "command": "VESQ_VERIFY=C sh check.sh",
+  "credential_source": "allowlisted environment",
+  "keychain_lookup": "denied or unavailable",
+  "preconditions": [
+    "exact pinned NVIDIA profile",
+    "empty private journal"
+  ],
+  "intended_endpoint": "https://integrate.api.nvidia.com/v1/chat/completions",
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "assertions": [
+    "C1 pinned profile",
+    "C2 journal integrity",
+    "C3 credential scan",
+    "C4 HTTPS and usable provider completion"
+  ],
+  "request": {
+    "requests": 1,
+    "exact_target": true,
+    "http_status": null,
+    "transport_fault": {
+      "kind": "gaierror",
+      "errno": 8
+    }
+  },
+  "response": "provider rejected or unavailable",
+  "journal": {
+    "before": {
+      "events": 0,
+      "tasks": 0,
+      "notes": 0
+    },
+    "after": {
+      "events": 0,
+      "tasks": 0,
+      "notes": 0
+    }
+  },
+  "verdict": "blocked",
+  "postconditions": [
+    "journal unchanged",
+    "no credential markers or matching 8-byte fragments"
+  ],
+  "remaining_risk": "CLI probe only. App Keychain UI and real agent actions not exercised."
+}
