@@ -1,0 +1,18 @@
+Wed Dec 30 11:11:44 UTC 2026
+Syntax checked
+test_cancel (test_terminal_session.TerminalDocker.test_cancel) ... skipped 'requires digest-pinned local BusyBox Docker image'
+test_concurrency (test_terminal_session.TerminalDocker.test_concurrency) ... skipped 'requires digest-pinned local BusyBox Docker image'
+test_output_limit (test_terminal_session.TerminalDocker.test_output_limit) ... skipped 'requires digest-pinned local BusyBox Docker image'
+test_persistence_and_reaping (test_terminal_session.TerminalDocker.test_persistence_and_reaping) ... skipped 'requires digest-pinned local BusyBox Docker image'
+test_timeout (test_terminal_session.TerminalDocker.test_timeout) ... skipped 'requires digest-pinned local BusyBox Docker image'
+test_markers (test_terminal_session.TerminalProtocol.test_markers) ... ok
+test_no_fallback (test_terminal_session.TerminalProtocol.test_no_fallback) ... ok
+test_validation (test_terminal_session.TerminalProtocol.test_validation) ... ok
+test_waiting_cancel (test_terminal_session.TerminalProtocol.test_waiting_cancel) ... ok
+
+----------------------------------------------------------------------
+Ran 9 tests in 0.057s
+
+OK (skipped=5)
+2000 loops, best of 3: 5.5 usec per loop
+Docker version status 1
