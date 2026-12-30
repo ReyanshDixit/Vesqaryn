@@ -50,9 +50,12 @@ def command(args, cfg, nonce):
     else:
         action = "(exec " + shlex.join(argv) + ") </dev/null"
     footer = (
-        '; vesq_rc=$?; [ "$$" = 1 ] || exit 121; kill -9 -1 2>/dev/null || :; '
-        'for f in /proc/[0-9]*; do case "$f" in /proc/1) continue;; esac; '
-        'if read -r line < "$f/stat" 2>/dev/null; then case "$line" in *") Z "*) :;; *) exit 123;; esac; fi; done; '
+        '; vesq_rc=$?; vesq_left=50; '
+        'while :; do kill -9 -1 2>/dev/null || :; vesq_busy=0; '
+        'for f in /proc/[0-9]*; do case "$f" in /proc/1|/proc/$$) continue;; esac; '
+        'if test -d "$f"; then vesq_busy=1; fi; done; '
+        'test "$vesq_busy" = 1 || break; vesq_left=$((vesq_left-1)); '
+        'test "$vesq_left" -gt 0 || exit 123; /bin/sleep 0.02; done; '
         'printf "\\036' + nonce + ':%s:%s:%s\\037" "$vesq_rc" "$$" "$PWD"; '
         'printf "\\036' + nonce + '\\037" >&2\n'
     )
@@ -66,7 +69,7 @@ def parse_packet(out, err, nonce):
     data, meta = out[:-1].rsplit(tag,1)
     fields = meta.split(b":",3)
     require(len(fields)==4 and fields[0]==b"" and fields[1].isdigit()
-            and int(fields[1])<=255 and fields[2]==b"1")
+            and int(fields[1])<=255 and fields[2].isdigit() and int(fields[2])>0)
     cwd = fields[3].decode()
     require(cwd.isprintable() and (cwd=="/work" or cwd.startswith("/work/")))
     return data, err[:-len(tag)-1], int(fields[1]), cwd
@@ -108,7 +111,7 @@ class TerminalSession:
                                        "rm","-f",self.name],stdin=subprocess.PIPE,env=self.env,
                                       stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
         cmd = self.docker + [
-            "run","--name",self.name,"--rm","-i","--pull=never","--read-only",
+            "run","--init","--name",self.name,"--rm","-i","--pull=never","--read-only",
             "--user=65534:65534","--network=none","--ipc=none","--cap-drop=ALL",
             "--security-opt=no-new-privileges","--cpus=1","--memory=256m",
             "--pids-limit=64","--log-driver=none","--workdir=/work",
