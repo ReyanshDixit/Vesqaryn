@@ -1,0 +1,109 @@
+{
+  "revision": "fd195c27e8cc3ccab8462c1be8b6eeaf3d5895aa",
+  "job": "https://github.com/ReyanshDixit/Vesqaryn/actions/runs/52735556588/job/163215644512",
+  "command": "VESQ_VERIFY=D sh check.sh",
+  "ci": "VESQ_TEST_CDP=http://127.0.0.1:$port node --test tests/browser.test.mjs",
+  "preconditions": "Ubuntu GitHub runner, isolated headless Chrome, loopback ephemeral HTTP and CDP, no personal profile. The CLI command runs the same four Python tests as the Node wrapper.",
+  "assertions": "D1–D6 in tests/test_live_browser.py. Button selector/label projections only. No raw markup or socket payloads.",
+  "traces": [
+    {
+      "trace_id": "5dfccbb94def44309b6d5ad643e4c909",
+      "revision": "7149bb4df001457aaa8a26d8d73afc12",
+      "operation": "d80f625f6c1d49089052a4a2bc01ec02",
+      "evidence_id": "6d7bf11c3ad949a98f24a24a7456476d",
+      "step": "820e5d43601d43db9183b72203f9d880",
+      "events": [
+        "proposed",
+        "approval",
+        "approve",
+        "dispatched",
+        "observed",
+        "review",
+        "operator_verified"
+      ],
+      "before": {
+        "observation": "76676c5f59d74ddc33ff1798f2917c2384edb3d9935cf88e0eb47f384f12efca",
+        "visible_buttons": [
+          [
+            "#go",
+            "Go"
+          ],
+          [
+            "#change",
+            "Change"
+          ]
+        ]
+      },
+      "approved": {
+        "op": "click",
+        "selector": "#go",
+        "observation": "76676c5f59d74ddc33ff1798f2917c2384edb3d9935cf88e0eb47f384f12efca",
+        "tab": "3F041E7D443127EED9D72D0EA385FE79"
+      },
+      "after": {
+        "observation": "57d710c5fc6624dd68df952055fff2f63444e768a222ecb61dad9f4248ac47c1",
+        "visible_buttons": [
+          [
+            "#go",
+            "Count 1"
+          ],
+          [
+            "#change",
+            "Change"
+          ]
+        ]
+      },
+      "source_hashes": [
+        "143787f22e21c4c232d0b206648308b681c99de656fcc139cdbb3d1b2e08d7aa",
+        "182220fb3801b5e9fab15403c4465e6bbb7d69f5f0fa2947f00428e41f27493f"
+      ],
+      "rechecked": true
+    },
+    {
+      "trace_id": "9b0fb2d028434b18a44d17fc8e2d0081",
+      "revision": "74ebc6960fe54fae9aac02d87c071364",
+      "before": {
+        "observation": "7fdc2d85629f227d90f95f3ae43c170efc67f2508560b1f3c98722cbf6b163c1",
+        "visible_buttons": [
+          [
+            "#go",
+            "Go"
+          ],
+          [
+            "#change",
+            "Change"
+          ]
+        ]
+      },
+      "after": {
+        "observation": "9b3a401d8fdfdca2e1aceec01f3fb0d8876fe9ea559126a060d7f2689864c909",
+        "visible_buttons": [
+          [
+            "#go",
+            "Go"
+          ],
+          [
+            "#change",
+            "Updated"
+          ]
+        ]
+      },
+      "rejected_selector": "#go",
+      "dispatches": 0,
+      "reason": "Target changed"
+    }
+  ],
+  "postconditions": [
+    "2026-12-30T10:57:57.9115027Z test_act_recheck (test_live_browser.LiveBrowser.test_act_recheck) ... ok",
+    "2026-12-30T10:57:59.6065192Z test_cancel_rejects_old_approval (test_live_browser.LiveBrowser.test_cancel_rejects_old_approval) ... ok",
+    "2026-12-30T10:58:02.8099764Z test_interrupted_review_requires_reconciliation (test_live_browser.LiveBrowser.test_interrupted_review_requires_reconciliation) ... ok",
+    "2026-12-30T10:58:05.5304892Z test_stale_target (test_live_browser.LiveBrowser.test_stale_target) ... ok",
+    "2026-12-30T10:58:05.5309930Z Ran 4 tests in 11.049s",
+    "2026-12-30T10:58:05.5475584Z ✔ dedicated live Chrome round trip (4569.318947ms)",
+    "2026-12-30T10:58:05.5476732Z ✔ Live session against isolated Chrome (11157.950205ms)",
+    "2026-12-30T10:58:53.2822766Z ℹ pass 4",
+    "2026-12-30T10:58:53.2823642Z ℹ skipped 0"
+  ],
+  "verdict": "live-verified",
+  "remaining_risk": "Scripted approvals and literal plan on Linux Chrome only. No personal profiles or speech. Mac launch blocked."
+}

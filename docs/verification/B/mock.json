@@ -1,0 +1,322 @@
+{
+  "preconditions": "Clean disposable ledger, single simulated window, A with caret at 1",
+  "verdict": "mock-verified",
+  "remaining_risk": "No physical Aqua, AX, Apple Vision or CGEvents",
+  "assertions": "Exact bitmap classification, context change and three gated effects",
+  "postconditions": "ABC at caret 2, completed, no pending dispatch",
+  "frames": {
+    "A.pbm": "P1\n4 5\n0 1 0 0\n1 0 1 0\n1 1 1 0\n1 0 1 0\n1 0 1 0\n",
+    "ABC.pbm": "P1\n12 5\n0 1 0 0 1 1 0 0 1 1 1 0\n1 0 1 0 1 0 1 0 1 0 0 0\n1 1 1 0 1 1 0 0 1 0 0 0\n1 0 1 0 1 0 1 0 1 0 0 0\n1 0 1 0 1 1 0 0 1 1 1 0\n",
+    "AC.pbm": "P1\n8 5\n0 1 0 0 1 1 1 0\n1 0 1 0 1 0 0 0\n1 1 1 0 1 0 0 0\n1 0 1 0 1 0 0 0\n1 0 1 0 1 1 1 0\n"
+  },
+  "calls": [
+    {
+      "args": {
+        "op": "observe",
+        "scope": "dev.vesq.Mock",
+        "capture": false
+      },
+      "result": {
+        "ok": true,
+        "app": "dev.vesq.Mock",
+        "windowID": 37,
+        "accessibility": true,
+        "screenRecording": true,
+        "focusState": {
+          "inputAllowed": true
+        },
+        "operations": [
+          "text",
+          "key"
+        ],
+        "ocr": "A",
+        "context": "mock-1-1"
+      },
+      "cursor": 1,
+      "value": "A"
+    },
+    {
+      "args": {
+        "op": "observe",
+        "scope": "dev.vesq.Mock",
+        "capture": false,
+        "windowID": 37
+      },
+      "result": {
+        "ok": true,
+        "app": "dev.vesq.Mock",
+        "windowID": 37,
+        "accessibility": true,
+        "screenRecording": true,
+        "focusState": {
+          "inputAllowed": true
+        },
+        "operations": [
+          "text",
+          "key"
+        ],
+        "ocr": "A",
+        "context": "mock-1-1"
+      },
+      "cursor": 1,
+      "value": "A"
+    },
+    {
+      "args": {
+        "op": "text",
+        "text": "C",
+        "context": "mock-1-1"
+      },
+      "result": {
+        "ok": true
+      },
+      "cursor": 2,
+      "value": "AC"
+    },
+    {
+      "args": {
+        "op": "observe",
+        "scope": "dev.vesq.Mock",
+        "capture": false,
+        "windowID": 37
+      },
+      "result": {
+        "ok": true,
+        "app": "dev.vesq.Mock",
+        "windowID": 37,
+        "accessibility": true,
+        "screenRecording": true,
+        "focusState": {
+          "inputAllowed": true
+        },
+        "operations": [
+          "text",
+          "key"
+        ],
+        "ocr": "AC",
+        "context": "mock-2-2"
+      },
+      "cursor": 2,
+      "value": "AC"
+    },
+    {
+      "args": {
+        "op": "observe",
+        "scope": "dev.vesq.Mock",
+        "capture": false,
+        "windowID": 37
+      },
+      "result": {
+        "ok": true,
+        "app": "dev.vesq.Mock",
+        "windowID": 37,
+        "accessibility": true,
+        "screenRecording": true,
+        "focusState": {
+          "inputAllowed": true
+        },
+        "operations": [
+          "text",
+          "key"
+        ],
+        "ocr": "AC",
+        "context": "mock-2-2"
+      },
+      "cursor": 2,
+      "value": "AC"
+    },
+    {
+      "args": {
+        "op": "observe",
+        "scope": "dev.vesq.Mock",
+        "capture": false,
+        "windowID": 37
+      },
+      "result": {
+        "ok": true,
+        "app": "dev.vesq.Mock",
+        "windowID": 37,
+        "accessibility": true,
+        "screenRecording": true,
+        "focusState": {
+          "inputAllowed": true
+        },
+        "operations": [
+          "text",
+          "key"
+        ],
+        "ocr": "AC",
+        "context": "mock-2-2"
+      },
+      "cursor": 2,
+      "value": "AC"
+    },
+    {
+      "args": {
+        "op": "key",
+        "code": 123,
+        "context": "mock-2-2"
+      },
+      "result": {
+        "ok": true
+      },
+      "cursor": 1,
+      "value": "AC"
+    },
+    {
+      "args": {
+        "op": "observe",
+        "scope": "dev.vesq.Mock",
+        "capture": false,
+        "windowID": 37
+      },
+      "result": {
+        "ok": true,
+        "app": "dev.vesq.Mock",
+        "windowID": 37,
+        "accessibility": true,
+        "screenRecording": true,
+        "focusState": {
+          "inputAllowed": true
+        },
+        "operations": [
+          "text",
+          "key"
+        ],
+        "ocr": "AC",
+        "context": "mock-1-2"
+      },
+      "cursor": 1,
+      "value": "AC"
+    },
+    {
+      "args": {
+        "op": "observe",
+        "scope": "dev.vesq.Mock",
+        "capture": false,
+        "windowID": 37
+      },
+      "result": {
+        "ok": true,
+        "app": "dev.vesq.Mock",
+        "windowID": 37,
+        "accessibility": true,
+        "screenRecording": true,
+        "focusState": {
+          "inputAllowed": true
+        },
+        "operations": [
+          "text",
+          "key"
+        ],
+        "ocr": "AC",
+        "context": "mock-1-2"
+      },
+      "cursor": 1,
+      "value": "AC"
+    },
+    {
+      "args": {
+        "op": "observe",
+        "scope": "dev.vesq.Mock",
+        "capture": false,
+        "windowID": 37
+      },
+      "result": {
+        "ok": true,
+        "app": "dev.vesq.Mock",
+        "windowID": 37,
+        "accessibility": true,
+        "screenRecording": true,
+        "focusState": {
+          "inputAllowed": true
+        },
+        "operations": [
+          "text",
+          "key"
+        ],
+        "ocr": "AC",
+        "context": "mock-1-2"
+      },
+      "cursor": 1,
+      "value": "AC"
+    },
+    {
+      "args": {
+        "op": "text",
+        "text": "B",
+        "context": "mock-1-2"
+      },
+      "result": {
+        "ok": true
+      },
+      "cursor": 2,
+      "value": "ABC"
+    },
+    {
+      "args": {
+        "op": "observe",
+        "scope": "dev.vesq.Mock",
+        "capture": false,
+        "windowID": 37
+      },
+      "result": {
+        "ok": true,
+        "app": "dev.vesq.Mock",
+        "windowID": 37,
+        "accessibility": true,
+        "screenRecording": true,
+        "focusState": {
+          "inputAllowed": true
+        },
+        "operations": [
+          "text",
+          "key"
+        ],
+        "ocr": "ABC",
+        "context": "mock-2-3"
+      },
+      "cursor": 2,
+      "value": "ABC"
+    }
+  ],
+  "editor_diff": "-A\n+ABC",
+  "journal": {
+    "task": "e9ce7848491243f0b1c09d4421819aaf",
+    "revision": "b81523bd635549f48e8288f6d6be968d",
+    "done": [
+      "50bd3ec2595c439ea6f926655172e1db",
+      "52043461c1e64b46a0570c4161b9ef75",
+      "5c03910360ef471ea0c3b2320e8f8c4b"
+    ],
+    "events": [
+      "session_started",
+      "live_started",
+      "proposed",
+      "approval",
+      "approve",
+      "dispatched",
+      "observed",
+      "review",
+      "operator_verified",
+      "proposed",
+      "approval",
+      "approve",
+      "dispatched",
+      "observed",
+      "review",
+      "operator_verified",
+      "proposed",
+      "approval",
+      "approve",
+      "dispatched",
+      "observed",
+      "review",
+      "operator_verified"
+    ]
+  },
+  "command": "VESQ_VERIFY=B sh check.sh",
+  "revision": "f686010e12a63b25a1f9e718608d5a1a4b736cc1edf284369d11dc422a10a1fa",
+  "trace_id": "B-9b339254c9b047e789644fe943ceb312",
+  "host": "Darwin x86_64"
+}

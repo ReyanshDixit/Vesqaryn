@@ -1,0 +1,11 @@
+# B · Desktop qualification
+
+Run `VESQ_VERIFY=B sh check.sh` from the repository root on Intel Mac. The hardware gate exits nonzero until a human can collect and review live evidence. Archive existing JSON before replay. The revision field hashes the source map named in verify_b.py. Random IDs vary with each run.
+
+* health.json records the native helper's locked-session refusal. A zero process exit code does not override ok=false. The lock check ran before TCC results were available.
+* vision.json records a separate Swift process rendering Hello World into a temporary PNG. Output lists Screen Recording preflight and Accessibility trust for that process only, then the Vision result. No prompt, screen read or keyboard event.
+* mock.json records synthetic PBM text frames, a fixed glyph classifier and simulated cursor edits in the temporary desktop executable. Scripted proposals and operator responses exercise Live Turn, policy, binding, journal, executor, controller RPC and rechecks. The simulated app reports simulated permissions. No real Swift desktop input, ScreenCaptureKit, AX, Apple Vision, human verdict or provider inference is implied. Exact edit distance zero applies only to the synthetic fixture. The real Live app's process-wide owner lock is outside this unit test, which uses one worker and its own isolated store with the normal dispatch lock.
+
+## Manual promotion gate
+
+In a separate unlocked disposable console, grant Screen Recording and Accessibility to the responsible identity and follow [Live setup](../../live.md). Use an isolated TextEdit document containing only A with the caret at the end. Request C, left arrow (123), B from a configured planner one action at a time. Approve only correctly bound proposals and verify every effect before continuing. Stop on mismatch or uncertainty. Save consented window-only screenshots locally before and after, OCR results A, AC, AC, ABC (zero edit distance), caret positions 1, 2, 1, 2, journal revision and ordered approval, dispatch and verification event IDs. Check that the final document reads ABC and no pending actions remain. Close the disposable document without saving. Attach reviewed evidence before changing the matrix. This command cannot independently promote a live pass.

@@ -1,5 +1,17 @@
 # Acceptance matrix · NO-GO
 
+## Live qualification · 2026-12-30
+
+[Replay commands and evidence](verification/README.md) supersede older results for the four paths below. GO requires live results. A mock pass never promotes a hardware row.
+
+| Path | State | Acceptance boundary |
+|---|---|---|
+| A · Physical speech to draft | Blocked | [CoreAudio](verification/A/trace.json) exposed no input. No captured samples, draft or review assertion. |
+| B · Scoped OCR and keyboard | Blocked | [Native health](verification/B/health.json) returned inactive_or_locked. [Synthetic Vision](verification/B/vision.json) failed with OSStatus -6662. No real window capture or keystrokes. |
+| B · Simulated desktop pipeline | Mock-verified | [PBM frames and event trace](verification/B/mock.json) show three approved operations, caret movement, 12 calls and final ABC. [Boundary](verification/B/verification.md). |
+| C · Credential and NVIDIA completion | Blocked | [CLI trace](verification/C/trace.json) used the allowlisted environment after an unavailable Keychain query. DNS failed before TLS. No completion. Journal and scan gates passed for this failure. |
+| D · Dedicated Chromium | Live-verified on Ubuntu | [Browser evidence](verification/D/chromium.json) binds one approved click to a plan revision, confirms Count 1 and rejects stale input with zero dispatches. [Local Mac launch](verification/D/local.json) remains blocked. |
+
 ## Current platform and model changes
 
 [Current test output](platform-checks.txt) supersedes the historical counts below. Run sh check.sh from the checkout. The comparison sources are linked in the [updated review](reference.md#current-comparison-pass).
@@ -7,11 +19,11 @@
 |Capability|Acceptance and evidence|Status|
 |---|---|---|
 |[Model JSON](../planner.py)|[Provider cases](../tests/test_provider.py) accept one complete plan with optional think block or JSON fence. Reject ambiguous, duplicate, partial, oversized or non-plan replies.|Partial. Core rejection tests pass. Original raw response was unavailable.|
-|[NVIDIA and local profiles](../profiles.py)|[Switch presets and retain policy](../tests/test_profiles.py), [reject missing credentials and run original user command](../tests/test_operator.py). No key in stored profile.|Verified for local configuration. Live inference untested.|
+|[NVIDIA and local profiles](../profiles.py)|[Switch presets and retain policy](../tests/test_profiles.py), [reject missing credentials and run original user command](../tests/test_operator.py). No key in stored profile.|Verified for local configuration. [Live NVIDIA request blocked](verification/C/trace.json).|
 |[Interactive loop](../pilot.py)|[Binding tests](../tests/test_pilot.py) reject stale targets, out-of-scope tools, changed paths, stopped and paused sessions. Operate a real app and verify an independent result next.|Partial. No live visual model task.|
-|[App launch and input](../platforms.py)|[Policy tests](../tests/test_platforms.py) reject alias escapes, cancellation and changed contexts. Launch a trusted editor and prove foreground, input and takeover on each OS.|Partial. No live desktop qualification.|
+|[App launch and input](../platforms.py)|[Policy tests](../tests/test_platforms.py) reject alias escapes, cancellation and changed contexts. Launch a trusted editor and prove foreground, input and takeover on each OS.|Partial. [Mock-verified input loop](verification/B/mock.json), live desktop blocked.|
 |[Windows pipe transport](../channel.py)|[Protocol tests](../tests/test_transport.py) reject wrong tickets and oversize requests. Test Windows ACLs and cancellation on Windows.|Partial. Anonymous pipes exercised on Mac.|
-|[Semantic browser](../browser.mjs)|[Node tests](../tests/browser.test.mjs) assert observation-bound selectors. Live Chromium must reject stale and purchase controls and prove changes.|Partial. Live run skipped locally.|
+|[Semantic browser](../browser.mjs)|[Node tests](../tests/browser.test.mjs) assert observation-bound selectors. Live Chromium must reject stale and purchase controls and prove changes.|Live-verified on [dedicated Linux Chrome](verification/D/verification.md). Mac blocked.|
 |[Mac build](../native/build.sh)|Build both architectures, inspect binaries with file, run native refusal tests.|Verified compilation for x86_64 and arm64. Only Intel ran refusal tests.|
 |[Hosted qualification](../.github/workflows/ci.yml)|Require green macOS, Windows and Linux jobs plus dedicated Chromium round trip and independent desktop tests.|Untested until hosted results and hardware evidence are available.|
 
@@ -36,9 +48,9 @@ The baseline is the immutable [NOCA source and issue review](reference.md). Each
 |3 [Intel target][mac]|[Build](../native/build.sh), Swift and Apple frameworks|[Native tests](../native/test.sh) require both Mach-O x86_64 binaries and valid plist|Verified compilation on one machine. No installer validation|
 |3 [Desktop][controllers]|[Swift](../native/Desktop.swift), Aqua|[Negative checks](checks.txt) refuse missing context, invalid op and malformed input. Repeat locked, unlocked and after revocation|Partial. inactive_or_locked observed, no intentional lock transition tested|
 |3 [Display and input][controllers]|[ScreenCaptureKit and CGEvent](../native/Desktop.swift)|Capture two differently scaled displays, move, drag, scroll, click, enter text, verify each with fresh image and check manual takeover|Untested. Capture via raw helper only. Focus fingerprint incomplete, no takeover guarantee|
-|3 [Chrome][browser]|[CDP](../browser.mjs), Node 24|[Browser tests](../tests/browser.test.mjs) reject unsafe endpoints and selectors. Live test requires open, read, fill, click, stale rejection, scroll, navigation and close|Partial. Live test skipped. Dedicated profile only, no Safari or personal session qualification|
+|3 [Chrome][browser]|[CDP](../browser.mjs), Node 24|[Browser tests](../tests/browser.test.mjs) reject unsafe endpoints and selectors. Live test requires open, read, fill, click, stale rejection, scroll, navigation and close|Live-verified in [dedicated Linux Chrome](verification/D/chromium.json). No Safari or personal session qualification|
 |3 [Transfer][agent]|File and download management|Require explicit destination, overwrite rejection, digest and cleanup on interrupted upload/download|Unsupported. Keep downloads disabled|
-|4 [Speech extension](../MASTER_PROMPT.md)|[Voice](../native/Voice.swift), Apple Speech|Deny permission, verify typed path. Enable and watch menu bar, background the app, revoke, verify capture closes and no task auto-starts|Untested. Locale-dependent on-device recognition only|
+|4 [Speech extension](../MASTER_PROMPT.md)|[Voice](../native/Voice.swift), Apple Speech|Deny permission, verify typed path. Enable and watch menu bar, background the app, revoke, verify capture closes and no task auto-starts|[Blocked on hardware](verification/A/trace.json). Locale-dependent on-device recognition only|
 |4 [Correction extension](../MASTER_PROMPT.md)|[Voice](../native/Voice.swift) and journal|During pending browser approval dictate a replacement, confirm it, reject old challenge, verify new page and zero old effects|Untested. No end-to-end speech/browser run or automatic in-flight correction|
 |4 [Interruption extension](../MASTER_PROMPT.md)|Spoken controls, playback, automatic takeover|Noise, accents, silence, dropped input, repeat stop, barge-in and manual intervention must never authorize a task or leave buttons held|Unsupported beyond visible buttons and draft review. No independent VAD, TTS or spoken emergency stop|
 |5 [Performance](../bench.py)|[25-sample run](checks.txt)|Local preview targets p95 below 1.5 s for doctor and 100 ms for warm host task|Verified on recorded run only. No network, voice, model or comparative NOCA latency data|

@@ -1,0 +1,16 @@
+{
+  "preconditions": "Synthetic Hello World frame only",
+  "assertions": "Apple Vision exact match",
+  "output": [
+    "permission-probe false false",
+    "vision_unavailable NSOSStatusErrorDomain -6662"
+  ],
+  "exit_code": 2,
+  "verdict": "blocked",
+  "remaining_risk": "Permission bits describe test process, not app or native desktop helper",
+  "postconditions": "No session input or screen reads. Temporary pixels removed.",
+  "command": "VESQ_VERIFY=B sh check.sh",
+  "revision": "f686010e12a63b25a1f9e718608d5a1a4b736cc1edf284369d11dc422a10a1fa",
+  "trace_id": "B-185413a9c68647dc9d724c66383c30c9",
+  "host": "Darwin x86_64"
+}
