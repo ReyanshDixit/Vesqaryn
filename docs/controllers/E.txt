@@ -1,0 +1,13 @@
+compileall passed
+test_abandon_interrupted_revision (test_assurance.Assurance.test_abandon_interrupted_revision) ... ok
+test_assessment_citations (test_assurance.Assurance.test_assessment_citations) ... ok
+test_binding (test_assurance.Assurance.test_binding) ... ok
+test_profile_and_postcondition (test_assurance.Assurance.test_profile_and_postcondition) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.092s
+
+OK
+diff check passed
+{"case": "cold_cli_doctor", "n": 25, "p50_ms": 269.93, "p95_ms": 358.72, "parent_cpu_s": 0.064, "parent_maxrss": 21946368}
+{"case": "warm_create_and_run_system_info", "n": 25, "p50_ms": 8.07, "p95_ms": 13.07, "parent_cpu_s": 0.229, "parent_maxrss": 24932352}

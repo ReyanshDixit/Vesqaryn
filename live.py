@@ -58,6 +58,7 @@ def view(raw, kind, scope):
 def checked(plan, source, cfg):
     validate(plan, cfg)
     step = bind(plan, source, cfg, source.get("tab"))
+    require("postconditions" not in step, "Live requires a fresh operator review")
     a = step["args"]
     browser = "tab" in source
     require(step["kind"] == ("browser" if browser else "desktop"), "Action outside selected target")

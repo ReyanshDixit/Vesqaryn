@@ -1,3 +1,5 @@
+import Speech
+import AVFoundation
 import AppKit
 import ScreenCaptureKit
 import CryptoKit
@@ -10,6 +12,7 @@ struct Command: Decodable {
     let op: String
     var context: String?
     var capture: Bool?
+    var modifiers: [String]?
     var scope: String?
     var windowID: CGWindowID?
     var x,y,toX,toY,dy,code: Int?
@@ -272,11 +275,104 @@ func act(_ c:Command, _ displays:[Object]) throws {
     }
 }
 
+private func accessibility(_ c:Command) throws -> Object {
+    let permissions: Object = ["accessibility":AXIsProcessTrusted(),
+        "screenRecording":CGPreflightScreenCaptureAccess(),
+        "inputMonitoring":CGPreflightListenEventAccess(),
+        "speechRecognition":SFSpeechRecognizer.authorizationStatus() == .authorized,
+        "microphone":AVCaptureDevice.authorizationStatus(for:.audio) == .authorized]
+    let env: Object
+    do { env = try environment() }
+    catch { return ["ok":false,"error":"inactive_or_locked","permissions":permissions] }
+    if c.op == "ax_preflight" {
+        let ready = AXIsProcessTrusted() && CGPreflightScreenCaptureAccess()
+        if ready { return ["ok":true,"permissions":permissions] }
+        return ["ok":false,"permissions":permissions,"error":AXIsProcessTrusted() ? "screen_recording_required":"accessibility_required"]
+    }
+    guard let bundle = c.scope else { throw Fault("scope_required") }
+    let target = try ScopedWindow(env,bundle)
+    let app = AXUIElementCreateApplication(target.pid)
+    AXUIElementSetMessagingTimeout(app,0.5)
+    guard let node = element(app,"AXFocusedUIElement"),let rect = bounds(node),
+          let role = attribute(node,"AXRole") as? String,
+          let state = env["focusState"] as? Object else { throw Fault("unsafe_or_missing_focus") }
+    let title = attribute(node,"AXTitle") as? String ?? ""
+    let labels = ["AXTitle","AXSubrole","AXIdentifier","AXDescription","AXHelp","AXPlaceholderValue"]
+        .compactMap{ attribute(node,$0) as? String }.joined(separator:" ")
+    guard labels.range(of:"secure|pass(word|code)|secret|token|credential|credit|card|otp|pin|verification|login|sign.in|pay|buy|submit|delete|publish|send|account|transfer|confirm|upload|share|purchase|subscribe|remove|authorize|grant|allow|download",options:[.caseInsensitive,.regularExpression]) == nil else { throw Fault("sensitive_control") }
+    let enabled = attribute(node,"AXEnabled") as? Bool == true
+    var actions = [String]()
+    var raw = ""
+    if enabled {
+        actions.append("focus")
+        if role == "AXButton" && !title.isEmpty { actions.append("press") }
+        if ["AXRow","AXCell","AXRadioButton"].contains(role) { actions.append("select") }
+        if state["typingAllowed"] as? Bool == true {
+            raw = attribute(node,"AXValue") as? String ?? ""
+            guard raw.utf8.count <= 8192 else { throw Fault("oversize_editor") }
+            actions += ["type_text","set_value","key"]
+        }
+        if role == "AXScrollArea" { actions.append("scroll") }
+    }
+    let record:Object = ["node_id":"focused","role":role,"title":String(title.prefix(128)),
+                         "enabled":enabled,"actions":actions,"frame":rect,"value":NSNull()]
+    let generation = try digest(["bundle":bundle,"window":target.id,"pid":target.pid])
+    let signature = try digest(["focus":target.context,"node":record,"raw":raw,"labels":labels])
+    guard try ScopedWindow(environment(),bundle).context == target.context,
+          let current = element(app,"AXFocusedUIElement"), CFEqual(current,node)
+        else { throw Fault("focus_changed") }
+    if c.op == "ax_snapshot" {
+        return ["ok":true,"app":bundle,"window":target.id,"nodes":[record],
+                "root_generation":generation,"focus_fingerprint":signature]
+    }
+    let op = String(c.op.dropFirst(3))
+    guard signature == c.context,actions.contains(op) else { throw Fault("stale_or_unsupported") }
+    var result: AXError = .failure
+    switch op {
+    case "focus","select":
+        let attr = op == "focus" ? "AXFocused":"AXSelected"
+        result = AXUIElementSetAttributeValue(node, attr as CFString, kCFBooleanTrue)
+    case "set_value","type_text":
+        guard let text = c.text, !text.isEmpty, text.utf8.count<=4096,
+              text.rangeOfCharacter(from:.controlCharacters) == nil else { throw Fault("invalid_text") }
+        let attr = op == "set_value" ? "AXValue":"AXSelectedText"
+        result = AXUIElementSetAttributeValue(node, attr as CFString, text as CFString)
+    case "press":
+        result = AXUIElementPerformAction(node, "AXPress" as CFString)
+    case "scroll":
+        guard let dy = c.dy, [-1,1].contains(dy) else { throw Fault("invalid_scroll") }
+        result = AXUIElementPerformAction(node,(dy == 1 ? "AXScrollDownByPage":"AXScrollUpByPage") as CFString)
+    case "key":
+        guard let code = c.code, (123...126).contains(code),
+              let down = CGEvent(keyboardEventSource:nil,virtualKey:CGKeyCode(code),keyDown:true),
+              let up = CGEvent(keyboardEventSource:nil,virtualKey:CGKeyCode(code),keyDown:false)
+            else { throw Fault("invalid_key") }
+        var flags = CGEventFlags()
+        for m in c.modifiers ?? [] {
+            switch m {
+            case "shift":flags.insert(.maskShift)
+            case "option":flags.insert(.maskAlternate)
+            default:throw Fault("invalid_modifier")
+            }
+        }
+        guard CGEventSource.flagsState(.combinedSessionState).intersection([.maskControl,.maskAlternate,.maskCommand,.maskShift,.maskSecondaryFn]).isEmpty else { throw Fault("physical_modifiers") }
+        down.flags = flags
+        up.flags = flags
+        down.postToPid(target.pid)
+        up.postToPid(target.pid)
+        result = .success
+    default: throw Fault("unsupported")
+    }
+    guard result == .success else { throw Fault("effect_uncertain") }
+    return ["ok":true,"verification":"fresh_observation_required"]
+}
+
 @main struct Desktop {
     static func run() async throws -> Object {
         let input = FileHandle.standardInput.readData(ofLength:65537)
         guard input.count <= 65536 else { throw Fault("oversized") }
         let c = try JSONDecoder().decode(Command.self,from:input)
+        if c.op.hasPrefix("ax_") { return try accessibility(c) }
         guard ["observe","health","key","text","move","click","drag","scroll"].contains(c.op)
             else { throw Fault("unknown_action") }
         if let scope = c.scope {

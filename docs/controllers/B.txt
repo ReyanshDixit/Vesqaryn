@@ -1,0 +1,12 @@
+Darwin x86_64, temporary build of native/Desktop.swift, ax_preflight
+{"ok":false,"error":"inactive_or_locked","permissions":{"inputMonitoring":false,"accessibility":false,"speechRecognition":false,"microphone":false,"screenRecording":false}}
+py_compile passed
+test_invalidated_cancelled_unsupported (test_accessibility.SemanticPolicy.test_invalidated_cancelled_unsupported) ... ok
+test_revoked_secure_focus_and_generation (test_accessibility.SemanticPolicy.test_revoked_secure_focus_and_generation) ... ok
+test_unicode_combo_scroll_single_use (test_accessibility.SemanticPolicy.test_unicode_combo_scroll_single_use) ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 0.004s
+
+OK
+1000 loops, best of 3: 3.54 usec per loop

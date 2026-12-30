@@ -1,0 +1,20 @@
+Wed Dec 30 11:13:56 UTC 2026
+Darwin x86_64
+Python 3.14.7
+OpenSSL 4.1.0 23 Oct 2026 (Library: OpenSSL 4.1.0 23 Oct 2026)
+python3 -m py_compile tests/test_service.py service.py
+python3 -m unittest discover -s tests -p test_service.py -v
+test_default_inherited_pipe (test_service.ServiceTests.test_default_inherited_pipe) ... ok
+test_https_admission (test_service.ServiceTests.test_https_admission) ... ok
+test_idempotency_and_restart (test_service.ServiceTests.test_idempotency_and_restart) ... ok
+test_leases_and_approval (test_service.ServiceTests.test_leases_and_approval) ... ok
+test_strict_framing (test_service.ServiceTests.test_strict_framing) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.641s
+
+OK
+D5 TCP bind blocked, verifying TLS and HTTP handler via local socket pair
+D4 interrupted intent seeded in SQLite. D5 TCP admission blocked on this Mac. Real generated self-signed trust anchor, verified TLS and handler on socketpair. Linux CI should log D5 TLS loopback listener.
+python3 -m timeit -n 1000 -r 3 -s "from service import decode" "decode(b'{}')"
+1000 loops, best of 3: 5.83 usec per loop
