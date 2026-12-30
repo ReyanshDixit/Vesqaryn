@@ -145,12 +145,28 @@ def response_schema(cfg,scope=None):
     allowed = {"browser":{"browser","ask"},"desktop or launch":{"desktop","launch","ask"}}
     kinds = [k for k in OPS if k in allowed.get(scope,OPS) and k not in cfg.get("deny",[])]
     require(kinds,"no permitted tools")
-    operations = sorted({op for k in kinds for op in OPS[k]})
-    args = dict(type="object",properties={"op":dict(type="string",enum=operations)},
-                required=["op"],additionalProperties=True)
-    step = record(dict(id=dict(type="string"),kind=dict(type="string",enum=kinds),
-                       args=args,after=dict(type="array",items=dict(type="string"))))
-    return record(dict(steps=dict(type="array",items=step,minItems=1,
+    variants = []
+    for kind in kinds:
+        for op, fields in OPS[kind].items():
+            props = {"op": dict(type="string", enum=[op])}
+            for field in fields.split():
+                if field == "arguments":
+                    props[field] = dict(type="object")
+                elif field == "argv":
+                    props[field] = dict(type="array", items=dict(type="string"), minItems=1)
+                elif field in "x y toX toY code dy".split():
+                    props[field] = dict(type="integer")
+                else:
+                    props[field] = dict(type="string", minLength=1)
+            args = record(props)
+            if kind == "terminal":
+                args["properties"].update(env=dict(type="object", additionalProperties=dict(type="string")),
+                                          timeout=dict(type="integer", minimum=1, maximum=cfg["seconds"]))
+            if kind == "desktop" and op == "observe":
+                args["properties"]["capture"] = dict(type="boolean")
+            variants.append(record(dict(id=dict(type="string"),kind=dict(type="string",enum=[kind]),
+                                        args=args,after=dict(type="array",items=dict(type="string")))))
+    return record(dict(steps=dict(type="array",items={"oneOf": variants},minItems=1,
                                   maxItems=1 if scope else cfg["steps"])))
 
 

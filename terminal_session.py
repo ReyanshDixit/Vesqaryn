@@ -16,7 +16,7 @@ from extensions import require
 
 LIMIT = 65536
 ENV = {"LANG", "LC_ALL", "TERM", "TZ"}
-SHELL = '[ "$$" = 1 ] || exit 121; while IFS= read -r vesq_line; do eval "$vesq_line"; done'
+SHELL = 'read -r init < /proc/1/comm || exit 121; case "$init" in docker-init|tini|tini-static) :;; *) exit 121;; esac; [ "$PPID" = 1 ] || exit 121; while IFS= read -r vesq_line; do eval "$vesq_line"; done'
 WATCH = """
 import os, subprocess, sys, time
 os.read(0,1)
@@ -51,9 +51,9 @@ def command(args, cfg, nonce):
         action = "(exec " + shlex.join(argv) + ") </dev/null"
     footer = (
         '; vesq_rc=$?; vesq_left=50; '
-        'while :; do kill -9 -1 2>/dev/null || :; vesq_busy=0; '
+        'while :; do vesq_busy=0; '
         'for f in /proc/[0-9]*; do case "$f" in /proc/1|/proc/$$) continue;; esac; '
-        'if test -d "$f"; then vesq_busy=1; fi; done; '
+        'if test -d "$f"; then vesq_busy=1; kill -9 "${f##*/}" 2>/dev/null || :; fi; done; '
         'test "$vesq_busy" = 1 || break; vesq_left=$((vesq_left-1)); '
         'test "$vesq_left" -gt 0 || exit 123; /bin/sleep 0.02; done; '
         'printf "\\036' + nonce + ':%s:%s:%s\\037" "$vesq_rc" "$$" "$PWD"; '
