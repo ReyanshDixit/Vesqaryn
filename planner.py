@@ -39,15 +39,30 @@ def validate(plan, cfg, *, scoped=False) -> list[Step]:
     require(isinstance(plan,list) and 0 < len(plan) <= cfg["steps"], "step budget or shape")
     graph = {}
     for s in plan:
-        require(isinstance(s,dict) and set(s)=={"id","kind","args","after"},
-                "each step requires exactly id, kind, args and after")
+        require(isinstance(s,dict) and {"id","kind","args","after"} <= set(s)
+                <= {"id","kind","args","after","tool_profile","postconditions"},
+                "invalid step fields")
         i,k,a,d = (s[key] for key in ("id","kind","args","after"))
         require(isinstance(i,str) and re.fullmatch("[a-zA-Z0-9_-]{1,64}",i) and i not in graph)
         require(isinstance(d,list) and all(isinstance(x,str) for x in d))
+        require(len(set(d))==len(d),"duplicate dependency")
         graph[i] = d
         require(len(json.dumps(s))<=65536,"oversize step")
         require(isinstance(k,str) and k in OPS and isinstance(a,dict) and
                 isinstance(a.get("op"),str) and a["op"] in OPS[k], "unsupported action")
+        if "tool_profile" in s:
+            profiles = cfg.get("tool_profiles",{})
+            name = s["tool_profile"]
+            require(isinstance(name,str) and isinstance(profiles,dict)
+                    and isinstance(profiles.get(name),list)
+                    and k+"."+a["op"] in profiles[name],"profile denies operation")
+        if "postconditions" in s:
+            allowed = {"system":{"machine","system","release"}, "note":{"body"},
+                       "browser":{"url","tab","closed","scrollY"}, "desktop":{"app","context"}}
+            expected = s["postconditions"]
+            require(type(expected) is dict and expected and expected.keys() <= allowed.get(k,set())
+                    and all(type(x) in (str,int,bool) for x in expected.values()),
+                    "unsupported postcondition")
         fields = OPS[k][a["op"]].split()
         optional = {"env","timeout"} if k=="terminal" else set()
         if k=="desktop" and a["op"]=="observe":
@@ -232,7 +247,8 @@ def propose(goal, cfg, *, observation=None, image=None):
     require(isinstance(goal,str) and goal.strip() and len(goal)<=16384,"invalid instruction length")
     raw = _completion(cfg,lambda p:_payload(goal,cfg,p,observation,image),
                       role="vision" if image is not None else "planner")
-    steps = decode_response(raw,cfg)
+    from agent_decode import restricted_decode
+    steps = restricted_decode(raw,cfg)
     if observation is not None or image is not None:
         require(len(steps)==1,"expected one action per observation")
     return steps

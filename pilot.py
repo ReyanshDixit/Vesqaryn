@@ -104,6 +104,7 @@ def append(j,key,step,source):
         step = dict(step,id=uid(),after=t["done"][-1:])
         t["plan"] = validate(t["plan"]+[step],j.cfg)
         t["state"]="ready"
+        t.setdefault("sources",{})[step["id"]] = digest(source)
         j.save(c,t,"proposed",source=digest(source),step=step["id"])
 
 
@@ -112,6 +113,9 @@ def verify(j,key,after,finished):
         t = j.get(c,key)
         require(t["state"]=="review" and not t["active"],"session interrupted")
         t["done"].append(t.pop("pending"))
+        from assessment import check_completion
+        t.setdefault("reviews",{})[t["done"][-1]] = digest(after)
+        check_completion(t)
         t["state"]="completed" if finished else "observing"
         j.save(c,t,"operator_verified",source=digest(after),step=t["done"][-1])
         return t["state"]
@@ -143,6 +147,9 @@ def run(a,j,cfg):
                 with j.tx() as c:
                     t = j.get(c,key)
                     require(t["state"]=="observing","session interrupted")
+                    if t["plan"]:
+                        from assessment import check_completion
+                        check_completion(t)
                     t["state"]="completed"
                     j.save(c,t,"text_observed",source=digest(source),match=digest(a.until_text))
                 return dict(id=key,state="completed")

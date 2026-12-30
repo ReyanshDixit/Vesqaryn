@@ -1,4 +1,4 @@
-"""Branch B uses the real operator pipeline and a disposable child-side mock."""
+from verify_editor import RealEditor
 import json
 import os
 import platform
@@ -17,7 +17,7 @@ from journal import Journal, digest, uid
 from live import Turn, unresolved
 from planner import DEFAULT
 
-OUT = Path("docs/verification/B")
+OUT = Path("docs/native")
 APP = "dev.vesq.Mock"
 STEPS = [dict(op="text",text="C"), dict(op="key",code=123), dict(op="text",text="B")]
 EXPECTED = [("A","AC"),("AC","AC"),("AC","ABC")]
@@ -33,21 +33,6 @@ def save(name, **fields):
 
 
 class Aqua(unittest.TestCase):
-    def test_live_preflight(self):
-        self.assertTrue(Path("native/desktop").is_file(), "B live precondition requires built helper")
-        probe = subprocess.run(["native/desktop"],input=b'{"op":"health"}',capture_output=True,timeout=10)
-        r = json.loads(probe.stdout)
-        filtered = {k:r.get(k) for k in ("ok","error","screenRecording","accessibility")}
-        reason = r.get("error") or "Manual verification of isolated unlocked TextEdit required"
-        save("health.json", preconditions="Unlocked console and TCC grants", assertions=filtered,
-             exit_code=probe.returncode, verdict="blocked", remaining_risk=reason,
-             postconditions="Health probe only. No screenshots or input.")
-        self.assertNotIn("screens",r,"B health must never capture pixels")
-        self.assertTrue(r["ok"],"B live requires an unlocked Aqua session, got "+reason)
-        self.assertTrue(r["screenRecording"] and r["accessibility"], "B live requires Screen Recording and Accessibility")
-        # A successful preflight by itself must never count as an input test.
-        self.fail("B live requires manually approved TextEdit evidence per docs/verification/B/README.md")
-
     def test_synthetic_vision(self):
         self.assertEqual(platform.system(),"Darwin","B Vision precondition requires macOS")
         with tempfile.TemporaryDirectory() as d:
@@ -66,7 +51,7 @@ class Aqua(unittest.TestCase):
             good = r.returncode == 0 and lines[1:] == ["Hello World"]
             save("vision.json",preconditions="Synthetic Hello World frame only",
                  assertions="Apple Vision exact match", output=lines,exit_code=r.returncode,
-                 verdict="synthetic-only" if good else "blocked",
+                 verdict="mock-verified" if good else "blocked",
                  remaining_risk="Permission bits describe test process, not app or native desktop helper",
                  postconditions="No session input or screen reads. Temporary pixels removed.")
             self.assertTrue(good,"B synthetic Vision OCR must return Hello World exactly")

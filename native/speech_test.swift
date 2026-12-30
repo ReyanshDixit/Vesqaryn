@@ -1,7 +1,24 @@
 import Foundation
+import AVFoundation
 
 @main struct SpeechTests {
     static func main() {
+        let meter = PCMLevel()
+        precondition(!meter.snapshot().audible,"Missing PCM cannot admit a speech draft")
+        let format = AVAudioFormat(standardFormatWithSampleRate:16000,channels:1)!
+        let block = AVAudioPCMBuffer(pcmFormat:format,frameCapacity:1024)!
+        block.frameLength = 1024
+        let samples = block.floatChannelData![0]
+        for i in 0..<1024 { samples[i] = 0 }
+        precondition(meter.append(block) && !meter.snapshot().audible,"Silence cannot prove speech")
+        for i in 0..<1024 { samples[i] = i % 2 == 0 ? 0.5 : -0.5 }
+        precondition(meter.append(block),"Valid PCM rejected")
+        let reading = meter.snapshot()
+        precondition(reading.buffers == 2 && reading.frames == 2048 && reading.audible &&
+                     abs(reading.rms - sqrt(0.125)) < 0.000001,"RMS or sample count mismatch")
+        samples[0] = .nan
+        precondition(!meter.append(block) && !meter.snapshot().audible,"Invalid PCM must fail closed")
+        print("PCM meter checks passed (synthetic samples only, no transcription)")
         var gate = SpeechGate()
         for unrelated in ["", "Stop", "I said hey pilot stop", "Hey Pilots correct", "Hey Pilot"] {
             precondition(gate.accept(unrelated, final: true) == nil)

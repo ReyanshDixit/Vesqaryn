@@ -1,9 +1,9 @@
 """Step scheduling, durable intent and completion assessment."""
 import time
 
-from assessment import check_completion
+from assessment import check_completion, satisfies
 from executor import execute_batch
-from journal import batch, safe, uid
+from journal import batch, safe, uid, digest
 from planner import validate
 
 
@@ -37,6 +37,7 @@ def run(store,key):
                 if t["state"]!="ready":
                     store.save(c,t,t["state"])
                     return t
+                approval = t["approval"]
                 t.update(active={s["id"]:uid() for s in todo},approval=None)
                 store.save(c,t,"dispatched",operations=t["active"])
             jobs,interrupted = execute_batch(store,key,todo,t["active"],deadline)
@@ -54,16 +55,18 @@ def run(store,key):
                     if t.get("live"):
                         result = {"ok":result.get("ok") is True}
                     oid = uid()
+                    t.setdefault("citations",{})[s["id"]] = oid
                     t["evidence"][oid] = dict(operation=op,step=s["id"],revision=t["revision"],
-                                              at=time.time(),result=result)
+                                              at=time.time(),result=result,request=digest(s),approval=approval,
+                                              receipt=digest([t["revision"],oid,op,s,result]))
                     store.save(c,t,"observed",operation=op,observation=oid)
                     if t["state"] in ("paused","stopped") or interrupted:
                         if not safe(s):
                             t["state"]="uncertain"
                         elif t["state"]=="ready":
                             t["state"]="paused"
-                    elif not result.get("ok"):
-                        t["state"]="failed" if safe(s) or s["kind"]=="note" else "uncertain"
+                    elif not satisfies(s,result):
+                        t["state"]="failed" if safe(s) or (s["kind"]=="note" and not result.get("ok")) else "uncertain"
                     elif safe(s) or s["kind"]=="note":
                         t["done"].append(s["id"])
                         store.save(c,t,"verified",operation=op,observation=oid)

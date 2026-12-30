@@ -1,5 +1,9 @@
 # Acceptance matrix · NO-GO
 
+## Target controller update
+
+[Decision, commands and release evidence](controllers/README.md) supersede the earlier terminal, browser and transport rows for the scoped cases exercised in [Linux job 163322841667](controllers/hosted.txt). Docker persistence, async polling, nested browser reads, selection and loopback TLS are live-verified on the hosted fixtures. Desktop policy is mock-verified. Unlocked desktop, physical audio, Keychain and live provider qualification remain blocked. The controller service is opt-in.
+
 ## Live qualification · 2026-12-30
 
 [Replay commands and evidence](verification/README.md) supersede older results for the four paths below. GO requires live results. A mock pass never promotes a hardware row.

@@ -1,0 +1,17 @@
+{
+  "preconditions": "Unlocked console and TCC grants",
+  "assertions": {
+    "ok": false,
+    "error": "inactive_or_locked",
+    "screenRecording": null,
+    "accessibility": null
+  },
+  "exit_code": 0,
+  "verdict": "blocked",
+  "remaining_risk": "inactive_or_locked",
+  "postconditions": "Health probe only. No screenshots or input.",
+  "command": "VESQ_VERIFY=B sh check.sh",
+  "revision": "800c30dc62bbd7ebb78acf2a5dbb2e74b1b45b542d53427b994e78d83f975293",
+  "trace_id": "B-af99b12acc964ce8afa4c89845d43e15",
+  "host": "Darwin x86_64"
+}

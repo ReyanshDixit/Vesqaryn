@@ -100,6 +100,8 @@ class Journal:
         require(private_home(root),"private directory required")
         self.db = root/"tasks.sqlite"
         self.cfg = cfg
+        self.config_path = (lock_root or root)/"config.json"
+        self.snapshot = self.config_digest()
         self.dispatch_lock = (lock_root or root)/"tasks.lock"
         with self.tx() as c:
             require(c.execute("PRAGMA user_version").fetchone()[0]<=1,"newer database")
@@ -136,8 +138,16 @@ class Journal:
             self.save(c,t,"requested")
         return t
 
+    def config_digest(self):
+        if not self.config_path.exists():
+            return None
+        require(not self.config_path.is_symlink(),"symlinked config")
+        return hashlib.sha256(self.config_path.read_bytes()).hexdigest()
+
     def binding(self,t,s):
-        return digest([t["id"],t["revision"],t.get("nonce"),s,self.cfg])
+        require(self.snapshot == self.config_digest(),"config changed, reopen operator")
+        return digest([t["id"],t["revision"],t.get("nonce"),s,self.cfg,self.snapshot,
+                       t.get("sources",{}).get(s["id"])])
 
     def control(self,key,action,value=None):
         with self.tx() as c:
@@ -167,7 +177,9 @@ class Journal:
                 require(state=="question" and value)
                 s = batch(t,self.cfg)[0]
                 t["done"].append(s["id"])
-                t["evidence"][uid()] = dict(answer=value,step=s["id"],revision=t["revision"])
+                oid = uid()
+                t["evidence"][oid] = dict(answer=value,step=s["id"],revision=t["revision"])
+                t.setdefault("citations",{})[s["id"]] = oid
                 t["state"]="ready"
             elif action=="resolve":
                 require(state in ("uncertain","review") and value in ("confirmed","abandon"))
@@ -175,9 +187,17 @@ class Journal:
                     require(not t.get("interactive"),"interactive effect must be verified in-session")
                     require(state=="review","unknown effect requires a new plan")
                     t["done"].append(t["pending"])
+                    t.setdefault("reviews",{})[t["pending"]] = "operator-confirmed"
                     t["state"]="ready"
                 else:
                     t["state"]="failed"
+                    abandoned = set(t.get("lost",{}))
+                    if t.get("pending"):
+                        abandoned.add(t["pending"])
+                    abandoned.update(e["step"] for e in t["evidence"].values()
+                                     if e.get("operation") == t.get("unresolved") and e.get("operation"))
+                    t.setdefault("abandoned",[]).extend(digest([s["kind"],s["args"]])
+                        for s in t["plan"] if s["id"] in abandoned and not safe(s))
             elif action=="replan":
                 require(not t.get("interactive"),"start a fresh interactive session")
                 require(not t["active"] and state not in ("uncertain","review"))
@@ -187,9 +207,12 @@ class Journal:
                 verified = {digest([s["kind"],s["args"]]) for h in t["history"]
                             for s in h["plan"] if s["id"] in h["done"] and not safe(s)
                             and s["kind"]!="ask"}
+                verified.update(t.get("abandoned",[]))
                 require(not any(digest([s["kind"],s["args"]]) in verified
                                 for s in validate(plan,self.cfg)), "already executed action")
-                t.update(plan=plan,revision=uid(),done=[],goal=goal,state="ready",lost={})
+                t.update(plan=plan,revision=uid(),done=[],goal=goal,state="ready",lost={},citations={},reviews={})
+                t.pop("pending",None)
+                t.pop("unresolved",None)
             else:
                 raise ValueError("unknown command")
             self.save(c,t,action,decision=value if action in ("approve","resolve") else None)

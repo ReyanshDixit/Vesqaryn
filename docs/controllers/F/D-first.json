@@ -1,0 +1,9 @@
+{
+  "trace_id": "D-f04fddf392164ca48797f70e4b3b3b76",
+  "verdict": "blocked",
+  "command": "VESQ_VERIFY=D sh check.sh",
+  "exit": 1,
+  "host": "Darwin x86_64",
+  "reason": "Chrome headless shell SIGTRAP before CDP became ready",
+  "log_sha256": "27f30b7ab8348940391054b4be520c73793511cd5eb2e841e2697faa7736d59b"
+}

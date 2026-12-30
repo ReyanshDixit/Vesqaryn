@@ -1,0 +1,35 @@
+env -u NVIDIA_API_KEY sh check.sh (exit 0, before final scoped bundle guard)
+Python 3.14.7
+Darwin x86_64
+test_invalidated_cancelled_unsupported (test_accessibility.SemanticPolicy.test_invalidated_cancelled_unsupported) ... ok
+test_pointer_endpoints (test_accessibility.SemanticPolicy.test_pointer_endpoints) ... ok
+test_revoked_secure_focus_and_generation (test_accessibility.SemanticPolicy.test_revoked_secure_focus_and_generation) ... ok
+test_tree_and_capture_binding (test_accessibility.SemanticPolicy.test_tree_and_capture_binding) ... ok
+test_unicode_combo_scroll_single_use (test_accessibility.SemanticPolicy.test_unicode_combo_scroll_single_use) ... ok
+Ran 94 tests in 16.990s
+OK (skipped=14)
+ℹ pass 3
+ℹ fail 0
+ℹ skipped 3
+Target: x86_64-apple-macosx26.0
+desktop: Mach-O 64-bit executable x86_64
+Vesqaryn.app/Contents/MacOS/Voice: Mach-O 64-bit executable x86_64
+Info.plist: OK
+PCM meter checks passed (synthetic samples only, no transcription)
+Speech command and permission gate checks passed
+swiftc -target x86_64-apple-macos14.0 -warnings-as-errors -parse-as-library -typecheck native/Desktop.swift native/WindowCapture.swift (exit 0)
+VESQ_VERIFY=A sh check.sh (exit 1, see A.json)
+VESQ_VERIFY=B sh check.sh (exit 1, rebuilt with final scoped bundle guard)
+test_mock_observe_approve_text_arrow_recheck (verify_b.Aqua.test_mock_observe_approve_text_arrow_recheck) ... ok
+test_synthetic_vision (verify_b.Aqua.test_synthetic_vision) ... FAIL
+test_native_editor (verify_editor.RealEditor.test_native_editor) ... FAIL
+sh native/test.sh (exit 0)
+desktop: Mach-O 64-bit executable x86_64
+Vesqaryn.app/Contents/MacOS/Voice: Mach-O 64-bit executable x86_64
+Info.plist: OK
+{"ok":false,"error":"observation_required"}
+{"ok":false,"error":"unknown_action"}
+{"ok":false,"error":"invalid_or_unavailable"}
+{'ok': False, 'error': 'inactive_or_locked'}
+PCM meter checks passed (synthetic samples only, no transcription)
+Speech command and permission gate checks passed

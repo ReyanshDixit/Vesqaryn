@@ -1,0 +1,9 @@
+{
+  "trace_id": "C-7ad0000ae8c940e5aebe444d38e7dc1c",
+  "verdict": "blocked",
+  "command": "VESQ_VERIFY=C sh check.sh",
+  "exit": 1,
+  "host": "Darwin x86_64",
+  "reason": "Vault lookup helper swiftc compile timed out after 90s before credential access",
+  "log_sha256": "3344483ffae1cf3d02b3e289f2da6d782a8e1a68465252fc9b5d5ad9c6014aea"
+}

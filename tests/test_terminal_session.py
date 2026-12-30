@@ -109,3 +109,31 @@ class TerminalDocker(unittest.TestCase):
         data = self.invoke("/bin/sleep","10")
         self.assertEqual(data["error"],"cancelled","cancellation must interrupt")
         self.assertIsNone(self.session.process,"cancellation must close shell")
+
+    def test_async_lease(self):
+        import tempfile
+        import time
+        from journal import uid
+        from pathlib import Path
+        from service import TargetService
+        with tempfile.TemporaryDirectory() as d:
+            svc = TargetService(Path(d)/"store",dict(CFG,steps=8,disposable_target=True,service_caps=["terminal"]))
+            try:
+                sid = svc.call("operator","/session/initiate",dict(capabilities=["terminal"]))["session_id"]
+                request = dict(session_id=sid,epoch=0,step=uid(),operation_id=uid(),revision=uid(),
+                               args=dict(argv=["/bin/sh","-c","sleep 1; exit 7"]))
+                path = "/command/execute-async"
+                pending = svc.call("operator",path,request)
+                self.assertEqual(pending["status"],"approval","async must require approval")
+                grant = dict(request,nonce=pending["nonce"])
+                job = svc.call("operator",path,grant,True)
+                self.assertEqual(job["status"],"running","async admission must return operation")
+                deadline = time.monotonic()+20
+                while job["status"]=="running" and time.monotonic()<deadline:
+                    time.sleep(.1)
+                    job = svc.call("operator","/operation/"+job["operation_id"],{})
+                self.assertEqual(job["status"],"completed","nonzero exit must produce a receipt")
+                self.assertEqual(job["result"]["return_code"],7,"exit code must survive polling")
+                self.assertEqual(svc.call("operator",path,grant,True),job,"operation replay must reuse result")
+            finally:
+                svc.close()
