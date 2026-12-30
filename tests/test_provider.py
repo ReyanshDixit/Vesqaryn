@@ -16,7 +16,21 @@ class ProviderTests(unittest.TestCase):
         for text in (BODY, "<think>hidden</think>\n```json\n"+BODY+"\n```"):
             self.assertEqual(parse(text),PLAN)
         payload = _payload("system",DEFAULT,DEFAULT["models"]["local"],None,None)
-        self.assertEqual(payload["response_format"],{"type":"json_object"})
+        self.assertEqual(payload["response_format"]["type"],"json_schema")
+        self.assertEqual(payload["temperature"],0)
+        array = payload["response_format"]["json_schema"]["schema"]["properties"]["steps"]
+        self.assertEqual(set(array["items"]["required"]),set(PLAN[0]))
+        self.assertFalse(array["items"]["additionalProperties"])
+        self.assertEqual(array["items"]["properties"]["args"]["required"],["op"])
+        p = dict(DEFAULT["models"]["local"],structured=False)
+        self.assertEqual(_payload("system",DEFAULT,p,None,None)["response_format"],{"type":"json_object"})
+
+    def test_schema_scope(self):
+        p = DEFAULT["models"]["local"]
+        payload = _payload("inspect",DEFAULT,p,{"scope":"browser"},None)
+        arr = payload["response_format"]["json_schema"]["schema"]["properties"]["steps"]
+        self.assertEqual(arr["maxItems"],1)
+        self.assertEqual(set(arr["items"]["properties"]["kind"]["enum"]),{"browser","ask"})
 
     def test_reject_ambiguous(self):
         for text in (BODY+BODY, "prefix"+BODY, "", None, "<think>"+BODY,

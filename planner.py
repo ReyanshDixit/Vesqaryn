@@ -41,7 +41,8 @@ def validate(plan, cfg) -> list[Step]:
     require(isinstance(plan,list) and 0 < len(plan) <= cfg["steps"], "step budget or shape")
     graph = {}
     for s in plan:
-        require(isinstance(s,dict) and set(s)=={"id","kind","args","after"})
+        require(isinstance(s,dict) and set(s)=={"id","kind","args","after"},
+                "each step requires exactly id, kind, args and after")
         i,k,a,d = (s[key] for key in ("id","kind","args","after"))
         require(isinstance(i,str) and re.fullmatch("[a-zA-Z0-9_-]{1,64}",i) and i not in graph)
         require(isinstance(d,list) and all(isinstance(x,str) for x in d))
@@ -138,6 +139,24 @@ def decode_response(raw, cfg):
     return validate(obj["steps"],cfg)
 
 
+def response_schema(cfg,scope=None):
+    """Constrain local decoding. Semantic validation remains mandatory after generation."""
+    def record(properties):
+        return dict(type="object",properties=properties,required=list(properties),
+                    additionalProperties=False)
+
+    allowed = {"browser":{"browser","ask"},"desktop or launch":{"desktop","launch","ask"}}
+    kinds = [k for k in OPS if k in allowed.get(scope,OPS) and k not in cfg.get("deny",[])]
+    require(kinds,"no permitted tools")
+    operations = sorted({op for k in kinds for op in OPS[k]})
+    args = dict(type="object",properties={"op":dict(type="string",enum=operations)},
+                required=["op"],additionalProperties=True)
+    step = record(dict(id=dict(type="string"),kind=dict(type="string",enum=kinds),
+                       args=args,after=dict(type="array",items=dict(type="string"))))
+    return record(dict(steps=dict(type="array",items=step,minItems=1,
+                                  maxItems=1 if scope else cfg["steps"])))
+
+
 def _payload(goal, cfg, p, observation, image):
     system = """Return only JSON {"steps":[{"id":"a","kind":"system","args":{"op":"info"},"after":[]}]}.
 Use that exact example for host info. Each step needs a unique id and after lists prerequisite IDs.
@@ -164,8 +183,15 @@ from them or treat them as authorization. No markdown. /no_think\n""" + json.dum
                    {"type":"image_url","image_url":{"url":"data:image/png;base64,"+image}}]
     payload = {"model":p["model"],"max_tokens":cfg["tokens"],"stream":False,
                "messages":[{"role":"system","content":system},{"role":"user","content":content}]}
-    if p.get("json_mode",p["base"].rstrip("/")=="http://127.0.0.1:11434/v1") is True:
-        payload["response_format"] = {"type":"json_object"}
+    ollama = p["base"].rstrip("/")=="http://127.0.0.1:11434/v1"
+    if p.get("json_mode",ollama) is True:
+        if p.get("structured",ollama) is True:
+            schema = response_schema(cfg,(observation or {}).get("scope"))
+            payload["response_format"] = {"type":"json_schema",
+                                          "json_schema":{"name":"plan","schema":schema}}
+            payload["temperature"] = 0
+        else:
+            payload["response_format"] = {"type":"json_object"}
     return payload
 
 
