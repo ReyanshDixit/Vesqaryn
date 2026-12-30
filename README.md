@@ -83,14 +83,14 @@ For NVIDIA, select a catalog model and load the key through your shell. This exa
 ```zsh
 read -rs 'NVIDIA_API_KEY?NVIDIA API key: '
 export NVIDIA_API_KEY
-python3 v.py provider nvidia nvidia/nemotron-3-nano-30b-a3b
+python3 v.py provider nvidia nvidia/nemotron-3-ultra-550b-a55b
 python3 v.py provider test
 python3 v.py execute 'Use a single system info step to report my host OS'
 unset NVIDIA_API_KEY
 python3 v.py provider use local
 ```
 
-Choose an available model from [NVIDIA](https://build.nvidia.com/). The example is for text planning. No credential is needed for the offline path. The agent does not provide third-party credits.
+HTTP 410 means the endpoint is gone. The [Nano endpoint](https://build.nvidia.com/nvidia/nemotron-3-nano-30b-a3b) was deprecated. Check the [Ultra API example](https://build.nvidia.com/nvidia/nemotron-3-ultra-550b-a55b) for current availability. Run the selection and test commands again. Verify the probe and planner aliases with `python3 v.py routes` if you use role overrides. Choose an available model from [NVIDIA](https://build.nvidia.com/). The example is for text planning. No credential is needed for the offline path. The agent does not provide third-party credits.
 
 For a fresh store only, copy [config.json](examples/config.json) into the private store as config.json after doctor initializes it. Edit alias and the matching base and model. Use a base ending in /v1 for servers exposing /v1/chat/completions. For hosted inference replace the example domain, explicitly enable allow_remote and set the named environment variable outside the repository. Only HTTPS accepts keys. The config example denies terminal and MCP, including nested skills. Never inline secrets. Inspect with python3 v.py config.
 

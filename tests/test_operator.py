@@ -27,7 +27,7 @@ class OperatorTests(unittest.TestCase):
         return json.loads(p.stderr if error else p.stdout)
 
     def test_exact_previous_command(self):
-        self.operator("provider","nvidia","nvidia/nemotron-3-nano-30b-a3b")
+        self.operator("provider","nvidia","nvidia/nemotron-3-ultra-550b-a55b")
         self.assertIn("key missing",self.operator("start","Propose a one step plan",error=True)["error"])
         t = self.operator("start","Report my system information")
         self.assertEqual(t["state"],"ready")

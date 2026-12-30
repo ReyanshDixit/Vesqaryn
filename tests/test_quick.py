@@ -17,7 +17,7 @@ class QuickCommands(unittest.TestCase):
         return json.loads(p.stderr if error else p.stdout)
 
     def test_select_list_probe(self):
-        self.invoke("provider", "nvidia", "nvidia/nemotron-3-nano-30b-a3b")
+        self.invoke("provider", "nvidia", "nvidia/nemotron-3-ultra-550b-a55b")
         cfg = self.invoke("provider", "list")
         self.assertEqual(cfg["alias"], "nvidia")
         self.assertIs(cfg["models"]["nvidia"]["key_present"], False)

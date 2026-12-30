@@ -81,6 +81,17 @@ def routing(cfg):
     return output
 
 
+def check_status(status, base):
+    hints = {400:"check model and request options",401:"check or replace the API key",
+             402:"check credits",403:"check model access",404:"check model ID and base URL",
+             422:"unsupported request options",429:"rate or quota exceeded"}
+    if status == 410:
+        hints[410] = ("endpoint gone. Run python3 v.py provider nvidia MODEL_ID"
+                      if base == NVIDIA else "endpoint gone. Check model ID and base URL")
+    require(status==200,"provider HTTP %d. %s" % (
+        status,hints.get(status,"check provider status")))
+
+
 def completion(cfg, make_payload, *, role="planner"):
     _, p = resolve(cfg, role)
     u = _endpoint(p["base"])
@@ -96,11 +107,7 @@ def completion(cfg, make_payload, *, role="planner"):
     try:
         conn.request("POST",u.path.rstrip("/")+"/chat/completions",json.dumps(payload),headers)
         response = conn.getresponse()
-        hints = {400:"check model and request options",401:"check or replace the API key",
-                 402:"check credits",403:"check model access",404:"check model ID and base URL",
-                 422:"unsupported request options",429:"rate or quota exceeded"}
-        require(response.status==200,"provider HTTP %d. %s" % (
-            response.status,hints.get(response.status,"check provider status")))
+        check_status(response.status, p["base"])
         raw = response.read(1048577)
         require(len(raw)<=1048576,"provider response exceeded 1 MiB")
         return raw

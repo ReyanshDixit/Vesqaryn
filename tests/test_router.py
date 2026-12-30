@@ -1,7 +1,7 @@
 import json
 import unittest
 
-from model_router import nvidia, resolve, routing
+from model_router import check_status, NVIDIA, nvidia, resolve, routing
 from planner import DEFAULT, propose, probe
 
 
@@ -10,6 +10,16 @@ class RouterTests(unittest.TestCase):
         model = dict(DEFAULT["models"]["local"], vision=True, model="eyes")
         self.cfg = dict(DEFAULT, models={"local": DEFAULT["models"]["local"], "eyes": model},
                         routes={"vision": "eyes"})
+
+    def test_retired_endpoint(self):
+        with self.assertRaisesRegex(ValueError, "410.*python3 v.py provider nvidia") as error:
+            check_status(410, NVIDIA)
+        self.assertLess(len(str(error.exception)), 90)
+        with self.assertRaisesRegex(ValueError, "410.*base URL"):
+            check_status(410, "https://example.org/v1")
+        with self.assertRaisesRegex(ValueError, "401.*API key"):
+            check_status(401, NVIDIA)
+        check_status(200, NVIDIA)
 
     def test_role_selection(self):
         self.assertEqual(resolve(self.cfg, "planner")[0], "local")
