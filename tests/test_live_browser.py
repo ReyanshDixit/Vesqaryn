@@ -177,3 +177,46 @@ class LiveBrowser(unittest.TestCase):
         self.j.control(self.turn.key, "resolve", "abandon")
         self.assertFalse(unresolved(self.j))
         self.assertIn("Count 1", self.read()["text"])
+
+
+@unittest.skipUnless(os.getenv("VESQ_TEST_CDP"), "requires disposable Chromium")
+class BrowserLease(unittest.TestCase):
+    def test_session_lifecycle(self):
+        from journal import uid
+        from service import TargetService
+        with TemporaryDirectory() as d:
+            cfg = dict(DEFAULT, disposable_target=True, service_caps=["browser"],
+                       cdp=os.environ["VESQ_TEST_CDP"])
+            svc = TargetService(Path(d)/"store",cfg)
+            server = HTTPServer(("127.0.0.1",0),Page)
+            Thread(target=server.serve_forever,daemon=True).start()
+            try:
+                call = lambda path,body,grant=False: svc.call("operator",path,body,grant)
+                sid = call("/session/initiate",dict(capabilities=["browser"]))["session_id"]
+                revision = uid()
+                def effect(op,epoch,**args):
+                    path = "/browser/"+op
+                    body = dict(session_id=sid,epoch=epoch,revision=revision,step=uid(),
+                                operation_id=uid(),args=args)
+                    pending = call(path,body)
+                    self.assertEqual(pending["status"],"approval","browser action needs exact grant")
+                    grant = dict(body,nonce=pending["nonce"])
+                    receipt = call(path,grant,True)
+                    self.assertEqual(receipt["status"],"completed","controller action failed")
+                    self.assertEqual(call(path,grant,True),receipt,"duplicate operation changed effect")
+                    return receipt["result"]
+                start = effect("open",0,url=f"http://127.0.0.1:{server.server_port}/")
+                tab = start["tab"]
+                self.assertIn("Go",start["text"],"fixture must be visible before dispatch")
+                after = effect("click",1,tab=tab,selector="#go",observation=start["observation"])
+                self.assertIn("Count 1",after["text"],"leased action must click once")
+                with self.assertRaisesRegex(ValueError,"stale observation"):
+                    effect("click",2,tab=tab,selector="#go",observation=start["observation"])
+                self.assertTrue(effect("close",2,tab=tab,observation=after["observation"])["closed"],
+                                "tab must close before lease release")
+                call("/session/cleanup",dict(session_id=sid))
+                self.assertNotIn(sid,svc.sessions,"cleanup must invalidate session")
+            finally:
+                server.shutdown()
+                server.server_close()
+                svc.close()
