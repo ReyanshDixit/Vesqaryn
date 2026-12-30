@@ -1,7 +1,9 @@
 """Disposable real Chromium test. Only the approvals are supplied by the test."""
 import json
 import os
-from http.server import BaseHTTPRequestHandler, HTTPServer
+import socket
+from http.client import HTTPConnection
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from queue import Queue
 from tempfile import TemporaryDirectory
@@ -15,6 +17,8 @@ from target import dispatch
 
 
 class Page(BaseHTTPRequestHandler):
+    timeout = 10
+
     def log_message(self, *args):
         pass
 
@@ -26,6 +30,37 @@ class Page(BaseHTTPRequestHandler):
         <button id="go" onclick="this.innerText='Count '+(++window.count)">Go</button>
         <button id="change" onclick="this.innerText='Updated'">Change</button>
         <p>private@example.org</p><script>window.count=0</script>""")
+
+
+class FixtureConcurrency(unittest.TestCase):
+    def test_idle_preconnect_does_not_block_navigation(self):
+        accepted = Event()
+
+        class Probe(Page):
+            def setup(self):
+                super().setup()
+                accepted.set()
+
+        with ThreadingHTTPServer(("127.0.0.1", 0), Probe) as server:
+            worker = Thread(target=server.serve_forever, daemon=True)
+            worker.start()
+            try:
+                with socket.create_connection(server.server_address, timeout=3):
+                    self.assertTrue(accepted.wait(3), "Fixture must accept idle preconnect first")
+                    client = HTTPConnection(*server.server_address, timeout=3)
+                    try:
+                        client.request("GET", "/")
+                        response = client.getresponse()
+                        self.assertEqual(response.status, 200, "Idle socket blocked navigation")
+                        self.assertIn(b'id="go"', response.read(), "Fixture must serve the click target")
+                    except TimeoutError:
+                        self.fail("Idle preconnect must not starve navigation")
+                    finally:
+                        client.close()
+            finally:
+                server.shutdown()
+                worker.join(3)
+            self.assertFalse(worker.is_alive(), "Fixture shutdown must finish with no active server")
 
 
 @unittest.skipUnless(os.getenv("VESQ_TEST_CDP"), "requires disposable Chromium")
@@ -42,7 +77,7 @@ class LiveBrowser(unittest.TestCase):
         self.cfg = dict(DEFAULT, disposable_target=True, cdp=os.environ["VESQ_TEST_CDP"], seconds=45)
         self.j = Journal(Path(folder.name), self.cfg)
         self.j.live_owner = True
-        server = HTTPServer(("127.0.0.1", 0), Page)
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Page)
         self.addCleanup(server.server_close)
         Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.shutdown)
