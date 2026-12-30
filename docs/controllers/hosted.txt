@@ -1,0 +1,31 @@
+Source https://github.com/ReyanshDixit/Vesqaryn/actions/runs/52767300932/job/163322841667
+Commit 31544a9e97b641306c63d5ab830d7d2d053bbbb2
+Selected Linux log lines. The dedicated CDP step follows conditional discovery.
+2026-12-30T14:12:53.8228038Z test_abandon_interrupted_revision (test_assurance.Assurance.test_abandon_interrupted_revision) ... ok
+2026-12-30T14:12:53.8289361Z test_assessment_citations (test_assurance.Assurance.test_assessment_citations) ... ok
+2026-12-30T14:12:53.8316440Z test_binding (test_assurance.Assurance.test_binding) ... ok
+2026-12-30T14:12:53.8370323Z test_profile_and_postcondition (test_assurance.Assurance.test_profile_and_postcondition) ... ok
+2026-12-30T14:12:56.8131480Z test_default_inherited_pipe (test_service.ServiceTests.test_default_inherited_pipe) ... ok
+2026-12-30T14:12:57.4405978Z test_idempotency_and_restart (test_service.ServiceTests.test_idempotency_and_restart) ... ok
+2026-12-30T14:12:57.4433167Z test_leases_and_approval (test_service.ServiceTests.test_leases_and_approval) ... ok
+2026-12-30T14:12:57.4459553Z test_pending_cancel_and_config_change (test_service.ServiceTests.test_pending_cancel_and_config_change) ... ok
+2026-12-30T14:12:57.4479471Z test_strict_framing (test_service.ServiceTests.test_strict_framing) ... ok
+2026-12-30T14:13:04.2818974Z test_async_lease (test_terminal_session.TerminalDocker.test_async_lease) ... ok
+2026-12-30T14:13:04.7300414Z test_cancel (test_terminal_session.TerminalDocker.test_cancel) ... ok
+2026-12-30T14:13:06.9023590Z test_concurrency (test_terminal_session.TerminalDocker.test_concurrency) ... ok
+2026-12-30T14:13:07.0953548Z test_output_limit (test_terminal_session.TerminalDocker.test_output_limit) ... ok
+2026-12-30T14:13:07.2819990Z test_persistence_and_reaping (test_terminal_session.TerminalDocker.test_persistence_and_reaping) ... ok
+2026-12-30T14:13:08.4780346Z test_timeout (test_terminal_session.TerminalDocker.test_timeout) ... ok
+2026-12-30T14:13:08.6526161Z D5 TLS loopback listener
+2026-12-30T14:13:27.0147554Z test_session_lifecycle (test_live_browser.BrowserLease.test_session_lifecycle) ... ok
+2026-12-30T14:13:29.1912140Z VESQ_D_TRACE={"trace_id":"0a4941bf190d4922943e4ef0fd9d8793","revision":"3cde334205534baba58de51a4f243f48","operation":"ce03c5299406468b83de4999fb854fba","evidence_id":"d29a8e7a7bab4b71b6d21d5f5e05157e","step":"de6e8734ba984b83af19317b3c82d966","events":["proposed","approval","approve","dispatched","observed","review","operator_verified"],"before":{"observation":"adf8e017879d374668c92e6221e2345d2d169780475bae6089257767304ddbe4","visible_buttons":[["#go","Go"],["#change","Change"]]},"approved":{"op":"click","selector":"#go","observation":"adf8e017879d374668c92e6221e2345d2d169780475bae6089257767304ddbe4","tab":"AE0C79DE87B2EA20478411E74345A928"},"after":{"observation":"44bbdcb02315e2e9bf3902c33fa5a0cd667d3612e56ed16767209277300827bd","visible_buttons":[["#go","Count 1"],["#change","Change"]]},"source_hashes":["3af19b9395042eb79462aa2c8de42280b0f6e994e6bdfdad367af8286170d4cb","2b55cacceb137e3bef5f4a8edf7c52c4c7f5047113a4c180cc36728b9471da7c"],"rechecked":true}
+2026-12-30T14:13:30.1801690Z test_act_recheck (test_live_browser.LiveBrowser.test_act_recheck) ... ok
+2026-12-30T14:13:31.8799493Z test_cancel_rejects_old_approval (test_live_browser.LiveBrowser.test_cancel_rejects_old_approval) ... ok
+2026-12-30T14:13:34.5342710Z test_interrupted_review_requires_reconciliation (test_live_browser.LiveBrowser.test_interrupted_review_requires_reconciliation) ... ok
+2026-12-30T14:13:36.1817534Z VESQ_D_TRACE={"trace_id":"99b113be02704900968b4c6cd53fc481","revision":"d5003084b39146a79496b4fee9051c0a","before":{"observation":"d8bd8ece99b59313e1ed418e261612ca080eb0b99edc3363022b5ad9d218f20f","visible_buttons":[["#go","Go"],["#change","Change"]]},"after":{"observation":"0735b1627c8d2f63072170a78da23c4e52793d6034ee9666993efc799aa83813","visible_buttons":[["#go","Go"],["#change","Updated"]]},"rejected_selector":"#go","dispatches":0,"reason":"Target changed"}
+2026-12-30T14:13:37.1855497Z test_stale_target (test_live_browser.LiveBrowser.test_stale_target) ... ok
+2026-12-30T14:13:37.2054312Z ✔ dedicated live Chrome round trip (4839.295133ms)
+2026-12-30T14:13:37.2054999Z ✔ Live session against isolated Chrome (13315.733661ms)
+2026-12-30T14:13:40.7838508Z ✔ dedicated Chrome read-only regions, select and refusal boundaries (3580.484618ms)
+2026-12-30T14:14:22.1885957Z ℹ pass 6
+2026-12-30T14:14:22.1887915Z ℹ skipped 0

@@ -1,0 +1,19 @@
+Python 3.14.7
+Darwin x86_64
+Ran 92 tests in 22.559s
+OK (skipped=14)
+D5 TCP bind blocked, verifying TLS and HTTP handler via local socket pair
+ℹ tests 6
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 3
+ℹ todo 0
+ℹ duration_ms 389.780053
+Target: x86_64-apple-macosx26.0
+desktop: Mach-O 64-bit executable x86_64
+Vesqaryn.app/Contents/MacOS/Voice: Mach-O 64-bit executable x86_64
+Speech command and permission gate checks passed
+{"case": "cold_cli_doctor", "n": 25, "p50_ms": 480.25, "p95_ms": 536.23, "parent_cpu_s": 0.087, "parent_maxrss": 22261760}
+{"case": "warm_create_and_run_system_info", "n": 25, "p50_ms": 14.78, "p95_ms": 19.37, "parent_cpu_s": 0.381, "parent_maxrss": 25411584}
