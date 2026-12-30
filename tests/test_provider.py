@@ -19,9 +19,22 @@ class ProviderTests(unittest.TestCase):
         self.assertEqual(payload["response_format"]["type"],"json_schema")
         self.assertEqual(payload["temperature"],0)
         array = payload["response_format"]["json_schema"]["schema"]["properties"]["steps"]
-        self.assertEqual(set(array["items"]["required"]),set(PLAN[0]))
-        self.assertFalse(array["items"]["additionalProperties"])
-        self.assertEqual(array["items"]["properties"]["args"]["required"],["op"])
+        variants = array["items"]["oneOf"]
+        system = next(v for v in variants if v["properties"]["kind"]["enum"] == ["system"])
+        self.assertEqual(set(system["required"]),set(PLAN[0]))
+        self.assertFalse(system["additionalProperties"])
+        args = system["properties"]["args"]
+        self.assertEqual(args["required"],["op"])
+        self.assertEqual(args["properties"],{"op":{"type":"string","enum":["info"]}})
+        self.assertFalse(args["additionalProperties"])
+        for kind, op, fields in [("browser","click",{"op","tab","observation","selector"}),
+                                 ("terminal","run",{"op","argv"}), ("note","create",{"op","name","text"})]:
+            variant = next(v for v in variants if v["properties"]["kind"]["enum"] == [kind]
+                           and v["properties"]["args"]["properties"]["op"]["enum"] == [op])
+            self.assertEqual(set(variant["properties"]["args"]["required"]),fields)
+            self.assertFalse(variant["properties"]["args"]["additionalProperties"])
+        with self.assertRaises(ValueError):
+            parse(json.dumps({"steps":[dict(PLAN[0], args={"op":"info","extra":"no"})]}))
         p = dict(DEFAULT["models"]["local"],structured=False)
         self.assertEqual(_payload("system",DEFAULT,p,None,None)["response_format"],{"type":"json_object"})
 
@@ -30,7 +43,7 @@ class ProviderTests(unittest.TestCase):
         payload = _payload("inspect",DEFAULT,p,{"scope":"browser"},None)
         arr = payload["response_format"]["json_schema"]["schema"]["properties"]["steps"]
         self.assertEqual(arr["maxItems"],1)
-        self.assertEqual(set(arr["items"]["properties"]["kind"]["enum"]),{"browser","ask"})
+        self.assertEqual({v["properties"]["kind"]["enum"][0] for v in arr["items"]["oneOf"]},{"browser","ask"})
 
     def test_reject_ambiguous(self):
         for text in (BODY+BODY, "prefix"+BODY, "", None, "<think>"+BODY,
