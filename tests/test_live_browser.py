@@ -32,7 +32,6 @@ class Page(BaseHTTPRequestHandler):
         <p>private@example.org</p><script>window.count=0</script>""")
 
 
-@unittest.skipUnless(os.getenv("VESQ_TEST_CDP"), "requires loopback browser environment")
 class FixtureConcurrency(unittest.TestCase):
     def test_idle_preconnect_does_not_block_navigation(self):
         accepted = Event()
