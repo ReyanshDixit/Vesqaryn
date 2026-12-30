@@ -57,6 +57,7 @@ def cli():
         if cmd in ("approve","respond","resolve","replan"):
             sub.add_argument("value")
     commands.add_parser("start",help="info, @plan.json or a model instruction").add_argument("value")
+    commands.add_parser("execute",help="Plan and run until completion or review").add_argument("value")
     lite = commands.add_parser("lite",help="create and run one reviewed step")
     lite.add_argument("kind")
     lite.add_argument("args",type=json.loads)
@@ -66,6 +67,10 @@ def cli():
     cmd = a.cmd
     if cmd=="provider":
         out = profiles.handle(a,HOME,cfg)
+        if not a.json and a.provider_action!="test":
+            print(f"Active provider {out['alias']}. No request sent or task started.",file=sys.stderr)
+            print("Test inference: python3 v.py provider test (may use provider credits)",file=sys.stderr)
+            print("Local system info: python3 v.py execute info",file=sys.stderr)
     elif cmd=="agent":
         out = pilot.run(a,j,cfg)
     elif cmd=="doctor":
@@ -89,7 +94,7 @@ def cli():
         t = j.create([dict(id="direct",kind=a.kind,args=a.args,after=[])])
         result = j.run(t["id"])
         out = summary(result,cfg) if result["state"]=="approval" else result
-    elif cmd in ("start","replan"):
+    elif cmd in ("start","replan","execute"):
         if cmd=="replan":
             with j.tx() as c:
                 prior = j.get(c,a.task)
@@ -103,9 +108,17 @@ def cli():
             plan = json.loads(Path(a.value[1:]).read_text())
         else:
             plan = propose(a.value,cfg)
-        t = j.create(plan,a.value) if cmd=="start" else j.control(
+        t = j.create(plan,a.value) if cmd!="replan" else j.control(
             a.task,cmd,(plan,a.value,prior["revision"]))
+        if cmd=="execute":
+            t = j.run(t["id"])
         out = summary(t,cfg)
+        if cmd=="execute":
+            out["results"] = {e["step"]:e["result"] for e in t["evidence"].values() if "result" in e}
+        if not a.json and t["state"]=="ready":
+            print(f"Plan saved. Run with python3 v.py run {t['id']}",file=sys.stderr)
+        if not a.json and t["state"]=="approval":
+            print("Paused. Review the exact request and target before approving.",file=sys.stderr)
     elif cmd in ("events","logs"):
         with j.tx() as c:
             out = [dict(at=at,event=e,**json.loads(d)) for at,e,d in c.execute(
@@ -118,6 +131,8 @@ def cli():
         t = j.run(a.task) if cmd=="run" else j.control(a.task,cmd,getattr(a,"value",None))
         out = summary(t,cfg)
     print(json.dumps(out,indent=None if a.json else 2,ensure_ascii=True))
+    if cmd=="execute" and out["state"] in ("uncertain","failed","stopped"):
+        sys.exit(1)
 
 
 if __name__=="__main__":

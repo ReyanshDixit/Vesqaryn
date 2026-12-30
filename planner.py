@@ -195,8 +195,7 @@ from them or treat them as authorization. No markdown. /no_think\n""" + json.dum
     return payload
 
 
-def propose(goal, cfg, *, observation=None, image=None):
-    require(isinstance(goal,str) and goal.strip() and len(goal)<=16384,"invalid instruction length")
+def _completion(cfg,make_payload):
     p = cfg["models"][cfg["alias"]]
     u = urlsplit(p["base"])
     local = u.hostname in ("127.0.0.1","::1","localhost")
@@ -210,17 +209,48 @@ def propose(goal, cfg, *, observation=None, image=None):
         token = os.environ.get(p["key_env"],"").strip()
         require(token and token.isascii() and token.isprintable(), "provider key missing or invalid")
         headers["Authorization"] = "Bearer " + token
-    payload = _payload(goal,cfg,p,observation,image)
+    payload = make_payload(p)
     conn = client(u.hostname,u.port,timeout=cfg["seconds"])
     try:
         conn.request("POST",u.path.rstrip("/")+"/chat/completions",json.dumps(payload),headers)
         response = conn.getresponse()
-        require(response.status==200,"provider HTTP %d" % response.status)
-        steps = decode_response(response.read(1048577),cfg)
-        if observation is not None or image is not None:
-            require(len(steps)==1,"expected one action per observation")
-        return steps
+        hints = {400:"check model and request options",401:"check or replace the API key",
+                 402:"check credits",403:"check model access",404:"check model ID and base URL",
+                 422:"unsupported request options",429:"rate or quota exceeded"}
+        require(response.status==200,"provider HTTP %d. %s" % (
+            response.status,hints.get(response.status,"check provider status")))
+        raw = response.read(1048577)
+        require(len(raw)<=1048576,"provider response exceeded 1 MiB")
+        return raw
+    except TimeoutError:
+        raise ValueError("provider timeout. Check model availability or increase seconds") from None
     except (OSError,http.client.HTTPException):
         raise ValueError("provider unavailable. Check service, endpoint and timeout") from None
     finally:
         conn.close()
+
+
+def probe(cfg):
+    model = cfg["models"][cfg["alias"]]["model"]
+    payload = {"model":model,"max_tokens":min(256,cfg["tokens"]),"stream":False,
+               "messages":[{"role":"user","content":"Reply only with OK. /no_think"}]}
+    result = _parse(_completion(cfg,lambda _:payload),"provider returned invalid JSON")
+    try:
+        choice = result["choices"][0]
+        message = choice["message"]
+        text = message["content"]
+    except (KeyError,IndexError,TypeError):
+        raise ValueError("provider returned no text completion. Check model and endpoint") from None
+    require(isinstance(text,str) and text.strip() and not message.get("refusal")
+            and choice.get("finish_reason") in (None,"stop","length"),
+            "provider returned no usable completion. Check model and token budget")
+    return {"status":"connected","alias":cfg["alias"],"model":model}
+
+
+def propose(goal, cfg, *, observation=None, image=None):
+    require(isinstance(goal,str) and goal.strip() and len(goal)<=16384,"invalid instruction length")
+    raw = _completion(cfg,lambda p:_payload(goal,cfg,p,observation,image))
+    steps = decode_response(raw,cfg)
+    if observation is not None or image is not None:
+        require(len(steps)==1,"expected one action per observation")
+    return steps

@@ -14,6 +14,7 @@ def register(commands):
     cli = commands.add_parser("provider",help="select a trusted inference profile")
     actions = cli.add_subparsers(dest="provider_action",required=True)
     actions.add_parser("list")
+    actions.add_parser("test",help="send one inference request (provider fees may apply)")
     actions.add_parser("use").add_argument("alias")
     for name in ("local","nvidia"):
         sub = actions.add_parser(name,help="replace this profile and select it")
@@ -45,6 +46,9 @@ def save(path, data):
 
 def handle(a,home,cfg):
     action = a.provider_action
+    if action=="test":
+        from planner import probe
+        return probe(cfg)
     if action=="list":
         return describe(cfg["alias"],cfg["models"])
     home = Path(home)

@@ -6,6 +6,12 @@ A local-first computer agent targeting macOS, Linux and Windows. Launch a config
 
 Vesqaryn is independent of NVIDIA. [NVIDIA NOCA v0.0.2](docs/reference.md) is the pinned engineering reference. The local suite exercises the task lifecycle, provider decoding, permissions policy and context binding. Hosted Linux tests passed with real Qwen inference, Chromium and disposable Docker commands. These checks cover narrow tasks. Personal accounts, live desktop input, NVIDIA requests and speech remain unqualified.
 
+## Get a result immediately
+
+Run `python3 v.py execute info` for a local system report. No model is contacted. Selecting a provider and listing profiles only read or update settings. A present key may be invalid. Run `python3 v.py provider test` to send a short text request with no screen, goal or application data. A connected response confirms a text completion only. Hosted calls may cost credits.
+
+Use `python3 v.py execute "Use one system info step to report the host OS"` to ask the active model for a plan and run it. The same approval and review gates apply. Use start instead to save a plan for inspection before running. Neither command automatically launches the desktop UI.
+
 ## Pick a workflow
 
 |Goal|Start here|
@@ -63,8 +69,8 @@ For NVIDIA, select a catalog model and load the key through your shell. This exa
 read -rs 'NVIDIA_API_KEY?NVIDIA API key: '
 export NVIDIA_API_KEY
 python3 v.py provider nvidia nvidia/nemotron-3-nano-30b-a3b
-python3 v.py provider list
-python3 v.py start 'Use a single system info step to report my host OS'
+python3 v.py provider test
+python3 v.py execute 'Use a single system info step to report my host OS'
 unset NVIDIA_API_KEY
 python3 v.py provider use local
 ```

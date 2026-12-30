@@ -65,6 +65,8 @@ class Protocol(unittest.TestCase):
     @unittest.skipUnless(os.getenv("VESQ_TEST_MODEL"),"requires operator-selected live model")
     def test_live_model(self):
         cfg = settings()
+        from planner import probe
+        self.assertEqual(probe(cfg)["status"],"connected")
         plan = propose("Report host system info with only one system info step",cfg)
         self.assertEqual([s["kind"] for s in plan],["system"])
         with tempfile.TemporaryDirectory() as path:
