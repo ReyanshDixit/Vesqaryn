@@ -10,14 +10,11 @@ import hashlib
 import json
 import os
 import sqlite3
-import threading
 import time
 import uuid
-from concurrent.futures import ThreadPoolExecutor, wait
 from contextlib import contextmanager
 
 from planner import require, validate
-from target import dispatch
 
 
 def uid():
@@ -99,10 +96,11 @@ exit 0
 
 
 class Journal:
-    def __init__(self, root, cfg):
+    def __init__(self, root, cfg, *, lock_root=None):
         require(private_home(root),"private directory required")
         self.db = root/"tasks.sqlite"
         self.cfg = cfg
+        self.dispatch_lock = (lock_root or root)/"tasks.lock"
         with self.tx() as c:
             require(c.execute("PRAGMA user_version").fetchone()[0]<=1,"newer database")
             c.execute("CREATE TABLE IF NOT EXISTS tasks(id TEXT PRIMARY KEY,body TEXT)")
@@ -149,6 +147,8 @@ class Journal:
                 return t
             require(state not in ("completed","stopped"),"task closed")
             t["approval"] = None
+            if action=="stop" and state in ("uncertain","review"):
+                raise ValueError("already halted. Inspect the effect and resolve before archiving")
             if action in ("pause","stop"):
                 if action=="pause":
                     require(state not in ("uncertain","review","failed","question"),"resolve current state first")
@@ -189,7 +189,7 @@ class Journal:
                             and s["kind"]!="ask"}
                 require(not any(digest([s["kind"],s["args"]]) in verified
                                 for s in validate(plan,self.cfg)), "already executed action")
-                t.update(plan=plan,revision=uid(),done=[],goal=goal,state="ready")
+                t.update(plan=plan,revision=uid(),done=[],goal=goal,state="ready",lost={})
             else:
                 raise ValueError("unknown command")
             self.save(c,t,action,decision=value if action in ("approve","resolve") else None)
@@ -197,7 +197,7 @@ class Journal:
 
     @contextmanager
     def exclusive(self):
-        with open(self.db.with_suffix(".lock"),"a") as lock:
+        with open(self.dispatch_lock,"a") as lock:
             if os.name=="nt":
                 lock.seek(0)
                 msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
@@ -206,71 +206,5 @@ class Journal:
             yield
 
     def run(self,key):
-        with self.exclusive():
-            deadline = time.monotonic()+self.cfg["seconds"]
-            while True:
-                with self.tx() as c:
-                    t = self.get(c,key)
-                    if t["active"]:
-                        t.update(state="uncertain",approval=None,lost=t["active"],active={})
-                        self.save(c,t,"uncertain")
-                        return t
-                    if t["state"]!="ready":
-                        return t
-                    validate(t["plan"],self.cfg)
-                    todo = batch(t,self.cfg)
-                    if not todo:
-                        t["state"]="completed"
-                    elif time.monotonic()>=deadline:
-                        t["state"]="paused"
-                        t["approval"]=None
-                    elif todo[0]["kind"]=="ask":
-                        t["state"]="question"
-                    elif not safe(todo[0]) and t["approval"]!=self.binding(t,todo[0]):
-                        t["nonce"] = uid()
-                        t.update(state="approval",challenge=self.binding(t,todo[0]),approval=None)
-                    if t["state"]!="ready":
-                        self.save(c,t,t["state"])
-                        return t
-                    t.update(active={s["id"]:uid() for s in todo},approval=None)
-                    self.save(c,t,"dispatched",operations=t["active"])
-                cancel = threading.Event()
-                with ThreadPoolExecutor(max_workers=len(todo)) as pool:
-                    def checked(step):
-                        with self.tx() as c:
-                            if self.get(c,key)["state"]!="ready":
-                                cancel.set()
-                        return dispatch(step,self.cfg,cancel,self.db)
-                    jobs = [pool.submit(checked,s) for s in todo]
-                    while wait(jobs,timeout=.1).not_done:
-                        with self.tx() as c:
-                            if self.get(c,key)["state"]!="ready" or time.monotonic()>=deadline:
-                                cancel.set()
-                with self.tx() as c:
-                    t = self.get(c,key)
-                    for s,j in zip(todo,jobs):
-                        op = t["active"].pop(s["id"])
-                        try:
-                            result = j.result()
-                        except Exception as exc:
-                            result = {"ok":False,"error":type(exc).__name__}
-                        # No screenshot bytes in CLI output, notes or durable evidence.
-                        if "screens" in result:
-                            result["capture_count"] = len(result.pop("screens"))
-                        oid = uid()
-                        t["evidence"][oid] = dict(operation=op,step=s["id"],revision=t["revision"],
-                                                  at=time.time(),result=result)
-                        self.save(c,t,"observed",operation=op,observation=oid)
-                        if t["state"] in ("paused","stopped") or cancel.is_set():
-                            if not safe(s):
-                                t["state"]="uncertain"
-                            elif t["state"]=="ready":
-                                t["state"]="paused"
-                        elif not result.get("ok"):
-                            t["state"]="failed" if safe(s) or s["kind"]=="note" else "uncertain"
-                        elif safe(s) or s["kind"]=="note":
-                            t["done"].append(s["id"])
-                            self.save(c,t,"verified",operation=op,observation=oid)
-                        else:
-                            t.update(state="review",pending=s["id"])
-                    self.save(c,t,t["state"])
+        from orchestrator import run
+        return run(self,key)

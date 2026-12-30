@@ -125,6 +125,11 @@ Journal(Path(sys.argv[1]), json.loads(sys.argv[2])).run(sys.argv[3])
                            cwd=Path(inspect.getfile(Journal)).parent, timeout=10)
         self.assertEqual(p.returncode, 73)
         restarted = Journal(self.root, self.cfg)
+        from orchestrator import recover
+        self.assertEqual(recover(restarted)["quarantined"],[key])
+        self.assertEqual(recover(restarted)["quarantined"],[])
+        with self.assertRaises(ValueError):
+            restarted.control(key,"stop")
         lost = restarted.run(key)
         self.assertEqual(lost["state"], "uncertain")
         self.assertEqual(restarted.run(key), lost)

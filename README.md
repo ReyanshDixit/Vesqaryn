@@ -2,9 +2,24 @@
 
 A local-first computer agent targeting macOS, Linux and Windows. Launch a configured app, inspect a browser tab or review a model's next desktop action. Run explicit plans offline or select your own OpenAI-compatible model.
 
-**Engineering preview · Production NO-GO** · [Test record](docs/platform-checks.txt) · [Feature matrix](docs/matrix.md) · [Design](docs/architecture.md) · [Engineering mandate](MASTER_PROMPT.md)
+**Engineering preview · Production NO-GO** · [Test record](docs/rebuild-checks.txt) · [Feature matrix](docs/matrix.md) · [Design](docs/architecture.md) · [Engineering mandate](MASTER_PROMPT.md)
 
 Vesqaryn is independent of NVIDIA. [NVIDIA NOCA v0.0.2](docs/reference.md) is the pinned engineering reference. The local suite exercises the task lifecycle, provider decoding, permissions policy and context binding. Hosted Linux tests passed with real Qwen inference, Chromium and disposable Docker commands. These checks cover narrow tasks. Personal accounts, live desktop input, NVIDIA requests and speech remain unqualified.
+
+## Inspect a workflow
+
+[Architecture and NOCA comparison](docs/rebuild.md) · [Role routing](docs/routing.md) · [Named stores](docs/sandboxes.md) · [Controller contracts](docs/contracts.md)
+
+Run this once from the checkout with Python 3.14. It uses a new local task store, reads host information and displays the evidence. No model, desktop permission or paid service is required.
+
+```sh
+python3 v.py routes
+python3 v.py sandbox create lab
+python3 v.py --sandbox lab execute info
+python3 v.py --sandbox lab tui --once
+```
+
+On subsequent runs skip creation. Replace --once with an interactive session by omitting that flag. Named stores separate journals and notes. They share the same physical desktop. A disabled vision route is expected with a text-only model. Existing custom API keys require an explicit endpoint binding in config.json.
 
 ## Get a result immediately
 

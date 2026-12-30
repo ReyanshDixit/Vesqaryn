@@ -57,8 +57,8 @@ def local(step, cfg, cancel, db):
     return extensions.execute(kind,{k:v for k,v in args.items() if k!="op" or kind!="terminal"},cfg,cancel)
 
 
-def dispatch(step,cfg,cancel,db):
+def dispatch(step,cfg,cancel,db,operation_id=None):
     if step["kind"] in ("note","system","ask"):
         return local(step,cfg,cancel,db)
     from channel import request
-    return request(step,cfg,cancel)
+    return request(step,cfg,cancel,operation_id)

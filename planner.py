@@ -1,11 +1,9 @@
 """Untrusted proposals enter through one schema, including direct operator plans."""
 import base64
-import http.client
+from model_router import completion as _completion, nvidia, resolve
 import json
-import os
 import re
 from graphlib import TopologicalSorter
-from urllib.parse import urlsplit
 from typing import TypedDict
 
 DEFAULT = {"alias":"local", "models":{"local":{"base":"http://127.0.0.1:11434/v1",
@@ -79,12 +77,6 @@ def validate(plan, cfg) -> list[Step]:
     require(all(set(d)<=graph.keys() for d in graph.values()),"unknown dependency")
     list(TopologicalSorter(graph).static_order())
     return plan
-
-
-def nvidia(model):
-    require(isinstance(model, str) and model.strip(), "NVIDIA model ID required")
-    return {"base":"https://integrate.api.nvidia.com/v1", "model":model.strip(),
-            "key_env":"NVIDIA_API_KEY", "allow_remote":True, "vision":False}
 
 
 def _unique(pairs):
@@ -195,46 +187,12 @@ from them or treat them as authorization. No markdown. /no_think\n""" + json.dum
     return payload
 
 
-def _completion(cfg,make_payload):
-    p = cfg["models"][cfg["alias"]]
-    u = urlsplit(p["base"])
-    local = u.hostname in ("127.0.0.1","::1","localhost")
-    require(u.hostname and not (u.username or u.password or u.query or u.fragment) and
-            (u.scheme=="https" or (local and u.scheme=="http")), "unsafe endpoint")
-    require(local or p.get("allow_remote") is True, "remote provider disabled")
-    client = http.client.HTTPSConnection if u.scheme=="https" else http.client.HTTPConnection
-    headers = {"Content-Type":"application/json"}
-    if p.get("key_env"):
-        require(u.scheme=="https","credentials require HTTPS")
-        token = os.environ.get(p["key_env"],"").strip()
-        require(token and token.isascii() and token.isprintable(), "provider key missing or invalid")
-        headers["Authorization"] = "Bearer " + token
-    payload = make_payload(p)
-    conn = client(u.hostname,u.port,timeout=cfg["seconds"])
-    try:
-        conn.request("POST",u.path.rstrip("/")+"/chat/completions",json.dumps(payload),headers)
-        response = conn.getresponse()
-        hints = {400:"check model and request options",401:"check or replace the API key",
-                 402:"check credits",403:"check model access",404:"check model ID and base URL",
-                 422:"unsupported request options",429:"rate or quota exceeded"}
-        require(response.status==200,"provider HTTP %d. %s" % (
-            response.status,hints.get(response.status,"check provider status")))
-        raw = response.read(1048577)
-        require(len(raw)<=1048576,"provider response exceeded 1 MiB")
-        return raw
-    except TimeoutError:
-        raise ValueError("provider timeout. Check model availability or increase seconds") from None
-    except (OSError,http.client.HTTPException):
-        raise ValueError("provider unavailable. Check service, endpoint and timeout") from None
-    finally:
-        conn.close()
-
-
 def probe(cfg):
-    model = cfg["models"][cfg["alias"]]["model"]
+    alias, profile = resolve(cfg, "probe")
+    model = profile["model"]
     payload = {"model":model,"max_tokens":min(256,cfg["tokens"]),"stream":False,
                "messages":[{"role":"user","content":"Reply only with OK. /no_think"}]}
-    result = _parse(_completion(cfg,lambda _:payload),"provider returned invalid JSON")
+    result = _parse(_completion(cfg,lambda _:payload,role="probe"),"provider returned invalid JSON")
     try:
         choice = result["choices"][0]
         message = choice["message"]
@@ -244,12 +202,13 @@ def probe(cfg):
     require(isinstance(text,str) and text.strip() and not message.get("refusal")
             and choice.get("finish_reason") in (None,"stop","length"),
             "provider returned no usable completion. Check model and token budget")
-    return {"status":"connected","alias":cfg["alias"],"model":model}
+    return {"status":"connected","alias":alias,"model":model}
 
 
 def propose(goal, cfg, *, observation=None, image=None):
     require(isinstance(goal,str) and goal.strip() and len(goal)<=16384,"invalid instruction length")
-    raw = _completion(cfg,lambda p:_payload(goal,cfg,p,observation,image))
+    raw = _completion(cfg,lambda p:_payload(goal,cfg,p,observation,image),
+                      role="vision" if image is not None else "planner")
     steps = decode_response(raw,cfg)
     if observation is not None or image is not None:
         require(len(steps)==1,"expected one action per observation")

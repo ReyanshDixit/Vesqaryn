@@ -7,7 +7,10 @@ import os
 import platform
 import shutil
 import sys
-import time
+import console_ui
+import sandboxes
+from assessment import inspect_task
+from model_router import routing
 from pathlib import Path
 
 from journal import Journal, batch
@@ -46,10 +49,16 @@ def listing(j):
 def cli():
     parser = argparse.ArgumentParser(description="Vesqaryn · local task operator")
     parser.add_argument("--json",action="store_true")
+    parser.add_argument("--sandbox",help="named private task store")
     commands = parser.add_subparsers(dest="cmd",required=True)
+    sandboxes.register(commands)
+    commands.add_parser("recover",help="quarantine orphan operations without replay")
+    commands.add_parser("routes",help="show effective model routing without sending requests")
+    commands.add_parser("inspect",help="redacted step, operation and evidence map").add_argument("task")
+    commands.add_parser("tui",help="live task controls").add_argument("--once",action="store_true")
     profiles.register(commands)
     pilot.register(commands)
-    for cmd in "list tui doctor config".split():
+    for cmd in "list doctor config".split():
         commands.add_parser(cmd)
     for cmd in "status result events logs pause stop resume run approve respond resolve replan".split():
         sub = commands.add_parser(cmd)
@@ -63,12 +72,30 @@ def cli():
     lite.add_argument("args",type=json.loads)
     a = parser.parse_args()
     cfg = settings()
-    j = Journal(HOME,cfg)
     cmd = a.cmd
-    if cmd=="provider":
+    require(not a.sandbox or cmd not in ("sandbox","provider","config","routes"),
+            "sandbox management and provider configuration are global")
+    read_only = cmd in ("status","result","inspect","list","logs","events")
+    store = sandboxes.resolve(HOME,a.sandbox,inspect_only=read_only)
+    j = Journal(store,cfg,lock_root=HOME)
+    if cmd=="sandbox":
+        out = sandboxes.handle(a,HOME,cfg)
+    elif cmd=="recover":
+        from orchestrator import recover
+        out = recover(j)
+    elif cmd=="routes":
+        out = routing(cfg)
+    elif cmd=="inspect":
+        with j.tx() as c:
+            out = inspect_task(j.get(c,a.task))
+    elif cmd=="provider":
         out = profiles.handle(a,HOME,cfg)
+        if a.provider_action=="test" and isinstance(cfg.get("routes"),dict):
+            out["role"]="probe"
         if not a.json and a.provider_action!="test":
-            print(f"Active provider {out['alias']}. No request sent or task started.",file=sys.stderr)
+            if cfg.get("routes"):
+                print("Explicit routes override the default. Check python3 v.py routes.",file=sys.stderr)
+            print(f"Default provider {out['alias']}. No request sent or task started.",file=sys.stderr)
             print("Test inference: python3 v.py provider test (may use provider credits)",file=sys.stderr)
             print("Local system info: python3 v.py execute info",file=sys.stderr)
     elif cmd=="agent":
@@ -78,18 +105,13 @@ def cli():
                    mac_helper_built=(ROOT/"native/desktop").exists(),cdp_configured=bool(cfg["cdp"]),
                    executables={k:bool(shutil.which(k)) for k in ("node","ollama","docker")})
     elif cmd=="config":
-        out = {k:v for k,v in cfg.items() if k!="models"}
+        out = {k:v for k,v in cfg.items() if k in ("alias","routes","steps","seconds","workers","tokens","deny","disposable_target")}
         out["models"] = {n:{k:v for k,v in m.items() if k in ("model","vision","key_env","allow_remote","json_mode")} for n,m in cfg["models"].items()}
     elif cmd=="list":
         out = listing(j)
     elif cmd=="tui":
-        require(sys.stdout.isatty(),"terminal required")
-        while True:
-            print("\033[2J\033[HVESQARYN   /   local queue     Ctrl-C to exit\n")
-            print("TASK                              STATE           VERIFIED STEPS")
-            for r in listing(j):
-                print("{id}  {state:16}{verified}".format(**r))
-            time.sleep(1)
+        require(not a.json,"use --json list or --json inspect")
+        return console_ui.watch(j,a.sandbox or "default",a.once)
     elif cmd=="lite":
         t = j.create([dict(id="direct",kind=a.kind,args=a.args,after=[])])
         result = j.run(t["id"])
@@ -116,7 +138,8 @@ def cli():
         if cmd=="execute":
             out["results"] = {e["step"]:e["result"] for e in t["evidence"].values() if "result" in e}
         if not a.json and t["state"]=="ready":
-            print(f"Plan saved. Run with python3 v.py run {t['id']}",file=sys.stderr)
+            prefix = f"--sandbox {a.sandbox} " if a.sandbox else ""
+            print(f"Plan saved. Run with python3 v.py {prefix}run {t['id']}",file=sys.stderr)
         if not a.json and t["state"]=="approval":
             print("Paused. Review the exact request and target before approving.",file=sys.stderr)
     elif cmd in ("events","logs"):

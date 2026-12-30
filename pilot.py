@@ -7,6 +7,7 @@ import time
 
 from journal import digest, uid
 from planner import propose, require, validate
+from model_router import resolve
 from target import dispatch
 
 
@@ -121,7 +122,7 @@ def run(a,j,cfg):
     require(0<=a.focus_delay<=60 and a.goal.strip(),"invalid goal or focus delay")
     require(not a.until_text or a.tab,"text condition requires browser")
     require(cfg.get("disposable_target") is True,"configure a disposable target first")
-    p = cfg["models"][cfg["alias"]]
+    _,p = resolve(cfg,"vision" if a.screen else "planner")
     require(not a.screen or a.desktop and p.get("vision") is True,"enable desktop vision first")
     show(provider=p["base"],model=p["model"],screen=a.screen,tab=a.tab,
          scope="Read the selected target, propose one action at a time and check each result")

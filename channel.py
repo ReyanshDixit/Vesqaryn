@@ -10,7 +10,7 @@ import sys
 import threading
 import time
 
-from planner import validate
+from contracts import Request, Fault, check_request, identifier, reply, unpack
 from target import local
 
 REQUEST_LIMIT = 4 * 1024 * 1024
@@ -32,13 +32,36 @@ def answer(raw, ticket, cancel=None):
         msg = json.loads(raw)
         if not ticket or not hmac.compare_digest(msg["ticket"],ticket):
             result = {"ok":False,"error":"unauthorized"}
-        elif msg["version"]!=1:
+        elif type(msg["version"]) is not int or msg["version"]!=1:
             result = {"ok":False,"error":"version"}
+        elif "operation_id" in msg:
+            op = identifier(msg["operation_id"])
+            fault = Fault.INVALID
+            try:
+                step = check_request(msg)
+                fault = Fault.TARGET
+                data = local(step,msg["cfg"],cancel or threading.Event(),None)
+                if data.get("error")=="cancelled":
+                    fault = Fault.CANCELLED
+                elif data.get("error")=="timeout":
+                    fault = Fault.TIMEOUT
+                result = reply(op,data,fault)
+            except Exception as exc:
+                for kind, code in ((TimeoutError, Fault.TIMEOUT),
+                                   (InterruptedError, Fault.CANCELLED),
+                                   (PermissionError, Fault.DENIED)):
+                    if isinstance(exc,kind):
+                        fault = code
+                result = reply(op,{"ok":False,"error":fault.value},fault)
+            raw = json.dumps(result,allow_nan=False).encode()
+            if len(raw)>LIMIT:
+                return json.dumps(reply(op,{"ok":False,"error":"response too large"},Fault.SIZE)).encode()
+            return raw
+        elif msg["step"]["kind"]=="skill" and msg["step"]["args"]=={"op":"list"}:
+            # Legacy v1 discovery only. Never execute mutations without correlation.
+            result = local(msg["step"],msg["cfg"],cancel or threading.Event(),None)
         else:
-            step, = validate([dict(msg["step"],after=[])],msg["cfg"])
-            if step["kind"] not in ("browser","desktop","terminal","mcp","skill","launch"):
-                raise ValueError
-            result = local(step,msg["cfg"],cancel or threading.Event(),None)
+            result = {"ok":False,"error":"operation ID required"}
     except Exception as exc:
         result = {"ok":False,"error":type(exc).__name__}
     raw = json.dumps(result).encode()
@@ -82,7 +105,8 @@ def pipe_request(raw, ticket, env, cancel, seconds):
                         proc.kill()
 
 
-def request(step,cfg,cancel):
+def request(step,cfg,cancel,operation_id=None):
+    op = identifier(secrets.token_hex(16) if operation_id is None else operation_id)
     ticket = secrets.token_hex(32)
     if os.name=="nt":
         env = {k:os.environ[k] for k in ("SystemRoot","USERPROFILE","TEMP","TMP","PATH")
@@ -94,17 +118,43 @@ def request(step,cfg,cancel):
                         "XDG_RUNTIME_DIR","DBUS_SESSION_BUS_ADDRESS"):
                 if key in os.environ:
                     env[key] = os.environ[key]
-    scoped = {k:cfg[k] for k in ("apps","disposable_target","deny","steps","seconds","cdp","skills","image","mcp") if k in cfg}
-    item = cfg.get("skills",{}).get(step["args"].get("name"),{}) if step["kind"]=="skill" else step
-    if item.get("kind")=="mcp":
-        server = cfg["mcp"][item["args"]["server"]]
+    scoped = {k:cfg[k] for k in ("disposable_target","deny","steps","seconds") if k in cfg}
+    kind,args = step["kind"],step["args"]
+    if kind=="browser":
+        scoped["cdp"] = cfg.get("cdp","")
+    if kind=="launch":
+        name = args["name"]
+        scoped["apps"] = {name:cfg["apps"][name]}
+    if kind=="skill":
+        skills = cfg.get("skills",{})
+        if args.get("op")=="list":
+            scoped["skills"] = dict.fromkeys(skills)
+        else:
+            name = args["name"]
+            skill = skills[name]
+            scoped["skills"] = {name:skill}
+            kind,args = skill["kind"],skill["args"]
+    if kind=="terminal" and "image" in cfg:
+        scoped["image"] = cfg["image"]
+    if kind=="mcp":
+        alias = args["server"]
+        server = cfg["mcp"][alias]
+        scoped["mcp"] = {alias:server}
         if name := server.get("token_env"):
-            env[name] = os.environ[name]
-    raw = json.dumps(dict(version=1,ticket=ticket,step=step,cfg=scoped)).encode()
+            reserved = {"NVIDIA_API_KEY","OPENAI_API_KEY"}
+            reserved.update(p["key_env"].upper() for p in cfg.get("models",{}).values()
+                            if p.get("key_env"))
+            if name.upper() in reserved or name.upper().startswith(("PYTHON","LD_","DYLD_")):
+                raise ValueError("reserved credential name")
+            # Remap to a fixed child variable. Never let config set arbitrary child env.
+            env["VESQ_MCP_TOKEN"] = os.environ[name]
+            scoped["mcp"][alias] = dict(server,token_env="VESQ_MCP_TOKEN")
+    packet = Request(version=1,ticket=ticket,operation_id=op,step=dict(step,after=[]),cfg=scoped)
+    raw = json.dumps(packet,allow_nan=False).encode()
     if len(raw)>REQUEST_LIMIT or cancel.is_set():
         raise ValueError("request refused")
     if os.name=="nt":
-        return pipe_request(raw,ticket,env,cancel,cfg["seconds"])
+        return unpack(pipe_request(raw,ticket,env,cancel,cfg["seconds"]),op)
     parent,child = socket.socketpair()
     finished = False
     with parent,child,subprocess.Popen([sys.executable,__file__,str(child.fileno())],
@@ -126,7 +176,7 @@ def request(step,cfg,cancel):
                     if not chunk:
                         reply = json.loads(buf)
                         finished = True
-                        return reply
+                        return unpack(reply,op)
                     buf.extend(chunk)
                 except socket.timeout:
                     continue
