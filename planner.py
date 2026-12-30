@@ -13,7 +13,7 @@ OPS = {
     "launch":{"open":"name"},
     "browser":{"tabs":"","open":"url","observe":"tab","navigate":"tab observation url",
                "click":"tab observation selector","fill":"tab observation selector text",
-               "scroll":"tab observation dy","close":"tab observation"},
+               "select":"tab observation selector value","scroll":"tab observation dy","close":"tab observation"},
     "desktop":{"health":"","observe":"","move":"context x y","click":"context x y",
                "scroll":"context x y dy","drag":"context x y toX toY",
                "key":"context code","text":"context text"},
