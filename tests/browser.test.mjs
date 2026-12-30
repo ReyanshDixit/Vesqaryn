@@ -77,3 +77,10 @@ test('dedicated live Chrome round trip',{skip:!process.env.VESQ_TEST_CDP},async 
   assert.equal(current.url,url+'next')
   assert.equal((await act('close')).closed,true)
 })
+
+test('Live session against isolated Chrome', {skip:!process.env.VESQ_TEST_CDP}, async () => {
+  const {execFileSync} = await import('node:child_process')
+  execFileSync(process.platform === 'win32' ? 'python' : 'python3',
+    ['-m','unittest','discover','-s','tests','-p','test_live_browser.py','-v'],
+    {stdio:'inherit',timeout:180000})
+})

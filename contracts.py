@@ -47,7 +47,7 @@ def check_request(msg: Request) -> Step:
                        "skills","image","mcp"})
     step = msg["step"]
     require(isinstance(step,dict) and step.get("after")==[])
-    validate([step],cfg)
+    validate([step],cfg,scoped=True)
     require(step["kind"] in ("browser","desktop","terminal","mcp","skill","launch"))
     return step
 
