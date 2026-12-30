@@ -161,6 +161,9 @@ class Turn:
         require(self.cfg.get("disposable_target") is True, "Enable disposable_target in config first")
         require(kind in ("desktop","browser") and 0 < len(goal.strip()) <= 1500
                 and goal == clean(goal), "Check instruction for secrets or invalid text")
+        if kind == "desktop":
+            allowed = self.cfg.get("live_apps", ["com.apple.TextEdit"])
+            require(isinstance(allowed,list) and scope in allowed, "Bundle missing from live_apps")
         require(not unresolved(j), BLOCKED)
         info = {} if local else profile(self.cfg)
         self.key = start_session(j, "Live session")
@@ -244,6 +247,9 @@ def main():
     os.umask(0o077)
     j = Journal(HOME, settings())
     j.live_owner = True
+    import fcntl
+    lease = open(HOME/"live.lock","a")
+    fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
     def emit(state, detail, token="", **extra):
         print(json.dumps(dict(state=state, detail=detail, token=token, **extra)), flush=True)
     try:

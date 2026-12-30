@@ -49,12 +49,15 @@ final class Session: ObservableObject {
     @Published var scope = "com.apple.TextEdit"
     private var token = ""
     private var interrupted = false
+    private var requestedStop = false
+    private var started = false
     private let process = Process()
     private let input = Pipe()
     private let output = Pipe()
 
     func boot() {
-        guard process.processIdentifier == 0 else { return }
+        guard !started else { return }
+        started = true
         let root = Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
         process.currentDirectoryURL = root
         let python = ["/usr/local/bin/python3","/opt/homebrew/bin/python3"].first {
@@ -90,7 +93,7 @@ final class Session: ObservableObject {
         let active = ["working","send","act","verify"].contains(event.state)
         if interrupted && active { return }
         busy = active
-        phase = interrupted && event.state == "paused" ? "Stopped · review before restart" : event.state
+        phase = interrupted && event.state == "paused" && requestedStop ? "Stopped" : event.state
         token = event.token
         detail = event.detail
     }
@@ -121,6 +124,7 @@ final class Session: ObservableObject {
     func command(_ op:String, _ text:String = "") {
         if busy {
             interrupted = true
+            requestedStop = op == "stop"
             token = ""
             phase = "Interrupting"
             detail = "Waiting for outstanding work to settle. No further approvals."
@@ -149,39 +153,54 @@ final class Session: ObservableObject {
     @StateObject private var mic = Listener()
     @StateObject private var task = Session()
     @State private var secret = ""
+    private var permissions: some View {
+        HStack {
+            Button("Request Screen Recording") {
+                task.notice = CGRequestScreenCaptureAccess() ? "Screen access granted" : "Check Privacy & Security, then relaunch"
+            }
+            Button("Request Accessibility") {
+                let options = ["AXTrustedCheckOptionPrompt":true] as CFDictionary
+                task.notice = AXIsProcessTrustedWithOptions(options) ? "Accessibility granted" : "Check Privacy & Security, then relaunch"
+            }
+        }.disabled(task.busy)
+    }
+    @ViewBuilder private var settingsPanel: some View {
+        HStack {
+            Circle().fill(mic.listening ? Color.orange : .secondary).frame(width:9)
+            Text(mic.status).font(.headline)
+            Spacer()
+            Button(mic.listening ? "Mute" : "Listen locally · 5 min") {
+                if mic.listening { mic.stop() } else { mic.enable() }
+            }
+        }
+        Text("On-device English speech processes nearby sound while enabled. Say “Hey Pilot” before an instruction, “pause”, “stop” or “correct …”. Voice cannot approve.").foregroundStyle(.secondary)
+        if !task.browser { permissions }
+        Divider()
+        HStack {
+            Picker("Target",selection:$task.browser) {
+                Text("Window OCR").tag(false)
+                Text("CDP tab").tag(true)
+            }.frame(width:205).onChange(of:task.browser) { _, b in task.scope = b ? "" : "com.apple.TextEdit" }
+            TextField(task.browser ? "Dedicated tab ID" : "Bundle identifier", text:$task.scope)
+            Toggle("Literal · offline",isOn:$task.local)
+        }.disabled(task.busy)
+        if !task.local {
+            Text(task.provider).textSelection(.enabled)
+            if !task.account.isEmpty {
+                HStack {
+                    SecureField("Planner key · stored in login Keychain",text:$secret)
+                    Button("Save key") {
+                        task.notice = Vault.save(task.account,secret) ? "Key saved" : "Keychain save failed"
+                        secret = ""
+                    }.disabled(secret.isEmpty)
+                }
+            }
+        }
+    }
     var body: some Scene {
         Window("Vesqaryn Live", id:"voice") {
             VStack(alignment:.leading, spacing:12) {
-                HStack {
-                    Circle().fill(mic.listening ? Color.orange : .secondary).frame(width:9)
-                    Text(mic.status).font(.headline)
-                    Spacer()
-                    Button(mic.listening ? "Mute" : "Listen locally · 5 min") {
-                        if mic.listening { mic.stop() } else { mic.enable() }
-                    }
-                }
-                Text("On-device English speech processes nearby sound while enabled. Say “Hey Pilot” before an instruction, “pause”, “stop” or “correct …”. Voice cannot approve.").foregroundStyle(.secondary)
-                Divider()
-                HStack {
-                    Picker("Target",selection:$task.browser) {
-                        Text("Window OCR").tag(false)
-                        Text("CDP tab").tag(true)
-                    }.frame(width:205).onChange(of:task.browser) { _, b in task.scope = b ? "" : "com.apple.TextEdit" }
-                    TextField(task.browser ? "Dedicated tab ID" : "Bundle identifier", text:$task.scope)
-                    Toggle("Literal · offline",isOn:$task.local)
-                }.disabled(task.busy)
-                if !task.local {
-                    Text(task.provider).textSelection(.enabled)
-                    if !task.account.isEmpty {
-                        HStack {
-                            SecureField("Planner key · stored in login Keychain",text:$secret)
-                            Button("Save key") {
-                                task.notice = Vault.save(task.account,secret) ? "Key saved" : "Keychain save failed"
-                                secret = ""
-                            }.disabled(secret.isEmpty)
-                        }
-                    }
-                }
+                settingsPanel
                 TextField(task.local ? (task.browser ? "Click #go" : "Type Hello") : "Instruction or replacement goal",text:$task.draft,axis:.vertical)
                     .lineLimit(1...4).textFieldStyle(.roundedBorder)
                     .onChange(of: task.draft) { _, _ in if task.busy && task.phase != "Interrupting" { task.command("correct",task.draft) } }
