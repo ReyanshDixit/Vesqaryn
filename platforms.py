@@ -1,5 +1,4 @@
 """Experimental local adapters. The operator owns the alias map and executable paths."""
-import base64
 import hashlib
 import json
 import os
@@ -130,14 +129,6 @@ if ($a.expected) {
  foreach ($k in $s.Keys) {if ($s[$k] -ne $a.expected.$k) {throw 'stale'}}
 }
 switch ($a.op) {
- 'capture' {
-  $im=New-Object Drawing.Bitmap $r.Width,$r.Height
-  $g=[Drawing.Graphics]::FromImage($im)
-  $g.CopyFromScreen(0,0,0,0,$r.Size)
-  $m=New-Object IO.MemoryStream
-  $im.Save($m,[Drawing.Imaging.ImageFormat]::Png)
-  [Convert]::ToBase64String($m.ToArray())
- }
  'move' {if (![UI]::SetCursorPos($a.x,$a.y)) {throw 'move'}}
  'click' {
   if ($a.x -ne $p.X -or $a.y -ne $p.Y) {throw 'move first'}
@@ -185,14 +176,8 @@ def desktop(args, cfg, cancel):
     check(op in ops)
     current = state()
     extra = {}
-    if op == "observe" and args.get("capture") is True:
-        check(not cancel.is_set())
-        if linux:
-            png = run("/usr/bin/import", "-window", "root", "png:-")
-        else:
-            png = base64.b64decode(windows("capture", expected=current).decode("utf-8-sig"), validate=True)
-        check(png.startswith(b"\x89PNG\r\n\x1a\n") and len(png) <= 3000000 and current == state())
-        extra["screens"] = [base64.b64encode(png).decode()]
+    if op == "observe" and (args.get("capture") or args.get("scope") or args.get("includePNG")):
+        return dict(ok=False,error="scoped_capture_unavailable")
     elif op not in ("observe", "health"):
         check(cfg.get("disposable_target") is True)
         validate_input(args, current)

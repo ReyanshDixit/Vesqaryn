@@ -1,5 +1,7 @@
 # Acceptance matrix · NO-GO
 
+[Scoped observation](perception/README.md) has synthetic geometry and policy coverage. Unlocked desktop and remote vision remain blocked.
+
 ## Target controller update
 
 [Decision, commands and release evidence](controllers/README.md) supersede the earlier terminal, browser and transport rows for the scoped cases exercised in [Linux job 163322841667](controllers/hosted.txt). Docker persistence, async polling, nested browser reads, selection and loopback TLS are live-verified on the hosted fixtures. Desktop policy is mock-verified. Unlocked desktop, physical audio, Keychain and live provider qualification remain blocked. The controller service is opt-in.

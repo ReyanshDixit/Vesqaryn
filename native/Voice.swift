@@ -218,8 +218,8 @@ final class Session: ObservableObject {
                         .textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading)
                 }.padding(10).background(.quaternary,in:RoundedRectangle(cornerRadius:9))
                 if task.phase == "send" {
-                    Text("Review all data above. This sends the goal, shown context, tool schema and instructions. No audio or pixels.")
-                    Button("Send once to planner") { task.decide("send") }
+                    Text("Check the destination and every line above. Redaction can miss private details. Only the goal, shown evidence, tool schema and instructions go to the planner. Audio and pixels stay local.")
+                    Button("Share text once with this planner") { task.decide("send") }
                 } else if task.phase == "act" {
                     Button("Approve exact action and recheck") { task.decide("act") }
                 } else if task.phase == "verify" {

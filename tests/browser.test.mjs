@@ -55,6 +55,7 @@ test('dedicated live Chrome round trip',{skip:!process.env.VESQ_TEST_CDP},async 
   const act = (op,args={})=>invoke({op,tab,observation:current.observation,...args})
   assert.ok((await invoke({op:'tabs'})).tabs.some(x=>x.tab===tab))
   current = await invoke({op:'observe',tab})
+  assert.ok(!current.controls.some(c=>c.selector==='#pw'),'Protected inputs must not be offered as targets')
   await assert.rejects(act('fill',{selector:'#pw',text:'x'}),/restricted field/)
   current = await act('fill',{selector:'#q',text:'Success'})
   const old = current.observation

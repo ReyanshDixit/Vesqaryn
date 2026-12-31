@@ -6,7 +6,7 @@
 
 ## Local candidate transcript excerpt
 
-The following checks ran on the local implementation. The draft documentation commit alone cannot reproduce these candidate tests. Repeat on the source commit before acceptance.
+The following checks ran on the local implementation. See the PR checks for the integrated source.
 
 ```text
 python3 -m unittest discover -s tests -v

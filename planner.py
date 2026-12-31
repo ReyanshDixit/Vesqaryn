@@ -66,7 +66,10 @@ def validate(plan, cfg, *, scoped=False) -> list[Step]:
         fields = OPS[k][a["op"]].split()
         optional = {"env","timeout"} if k=="terminal" else set()
         if k=="desktop" and a["op"]=="observe":
-            optional = {"capture","scope","windowID"} if scoped and "scope" in a else {"capture"}
+            optional = {"capture","scope","windowID","includePNG"} if scoped and "scope" in a else {"capture"}
+            if "includePNG" in a:
+                require(scoped and a.get("scope") and a["includePNG"] is True,
+                        "window image requires a scoped request")
             if "windowID" in a:
                 require(type(a["windowID"]) is int and 0 < a["windowID"] < 2**32)
             if "scope" in a:

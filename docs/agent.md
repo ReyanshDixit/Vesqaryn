@@ -4,7 +4,7 @@ Use a disposable, unlocked desktop with no accounts, credentials or private cont
 
 ## macOS example
 
-Use Python 3.14 with Command Line Tools and a supported local Ollama installation. Run from the checkout in one terminal. This uses a fresh private store and does not edit existing profiles. Inspect [the sample](../examples/disposable-mac.json) before opting in. It enables mutations and authorizes one app alias. The actual launch still requires approval.
+Use Python 3.14 with Command Line Tools and a trusted OpenAI-compatible endpoint. Run from the checkout in one terminal. This uses a fresh private store and does not edit existing profiles. Inspect [the sample](../examples/disposable-mac.json) before opting in. It enables mutations and authorizes one app alias. The actual launch still requires approval.
 
 ```sh
 sh native/build.sh
@@ -21,15 +21,14 @@ python3 v.py lite launch '{"op":"open","name":"editor"}'
 
 Check the exact resolved app path. Use the returned ID and challenge with approve and run as shown in the [quick start](../README.md). Inspect the foreground app independently before resolving. Native launch cannot guarantee a new blank document.
 
-To test iterative computer use with a local vision model, start Ollama and use an installed vision-capable tag, for example the tag below when available. The default text-only model cannot see screen images.
+Configure the [selected window profile](perception/README.md) and prepare a blank TextEdit document.
 
 ```sh
-python3 v.py provider local qwen3-vl:2b-instruct-q4_K_M --vision
-python3 v.py agent --desktop --screen 'Open editor. Ask me to prepare a blank document. Type Hello there once into the blank document.'
+python3 v.py agent --desktop --app com.apple.TextEdit 'Type Hello once'
 ```
 
-1. Review the selected endpoint. Type **observe** to allow local observation for this session. Use the focus delay to return to the intended window using keyboard switching. Avoid moving the mouse. Set --focus-delay to adjust the interval.
-2. Read the target metadata in the terminal. With --screen the agent captures one entire display. The prompt shows the encoded size, not a preview. Check the actual display for sensitive information. Type **send** only if the goal, prior actions, clarifications and observation may go to that model. Without --screen the desktop model receives metadata only.
+1. Review the endpoint and type **observe** to permit local AX and OCR reads. Switch to the intended window during the delay.
+2. Review each text request before typing **send**. Optional **--screen** requires a vision route. **send-image** releases the unredacted selected window PNG. No full-display fallback is available.
 3. The provider proposes one step. The operator rejects mismatched context, unsupported actions and unrelated browser targets. A question collects a clarification for the next turn. Inspect proposed arguments. Type **act** to authorize one action, then restore the target focus before the countdown ends.
 4. The controller checks state again. After the action it takes a fresh observation. Inspect the physical result. Type **next** only for a verified intermediate outcome, **done** for a verified final result. Press Enter to withhold confirmation. The model cannot mark the task complete. Input and observation failures can leave work in review or uncertain.
 5. Use stop TASK from another terminal sharing the same VESQ_HOME to interrupt. Blocking prompts may need Enter to exit. An existing model request or already dispatched action might finish. A paused interactive session cannot resume from stale observations. Stop it, inspect the effect and start a fresh session for remaining work. Use resolve TASK abandon to retire a review after independent inspection. Never repeat an uncertain action automatically.

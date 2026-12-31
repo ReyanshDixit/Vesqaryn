@@ -138,7 +138,7 @@ function interact(action, previous) {
       return [x,y,width,height,n.checked,n.disabled,value,n.selectedIndex,n===document.activeElement]
     })
     const controls = nodes.flatMap((n,index) => {
-      if (n.matches('input[type=hidden]')) return []
+      if (restricted(n)) return []
       const [x,y,w,h] = geometry[index]
       const unique = /^[a-zA-Z_][a-zA-Z0-9_-]{0,127}$/.test(n.id) &&
         document.querySelectorAll('#'+n.id).length===1
@@ -171,6 +171,7 @@ function interact(action, previous) {
     : document.querySelectorAll(action.selector)
   const n = matches[0]
   if (!nodes.includes(n)) return 'target unavailable'
+  if (restricted(n)) return 'restricted field'
   if (matches.length !== 1 || n.matches(':disabled,[aria-disabled=true]')) return 'target unavailable'
   if (n.closest('[inert],[aria-hidden=true],[aria-disabled=true]') || !n.checkVisibility({
     opacityProperty:true,visibilityProperty:true})) return 'target hidden'

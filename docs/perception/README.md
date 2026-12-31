@@ -1,6 +1,5 @@
 # Selected-window observations
 
-**Draft contract for the local candidate. The new CLI flags require the implementation patch. Do not run these examples against the baseline.**
 
 Use a disposable unlocked macOS 14+ console and a blank TextEdit file. Close other documents. Review [baseline](baseline.md), [permission setup](../native/README.md) and [Live mode](../live.md) first. The preview requires Python 3.14, a Swift 6.3 toolchain with matching SDK and Node 24 for browser tests. No additional package is needed.
 

@@ -12,6 +12,7 @@ struct Command: Decodable {
     let op: String
     var context: String?
     var capture: Bool?
+    var includePNG: Bool?
     var stream: Bool?
     var modifiers: [String]?
     var scope: String?
@@ -47,41 +48,115 @@ private func bounds(_ e: AXUIElement) -> [Double]? {
     return [pt.x,pt.y,size.width,size.height]
 }
 
-private func treeDigest(_ window: AXUIElement) throws -> String {
-    var queue = [window]
+private func safeName(_ title: String, role: String) -> String {
+    guard ["AXButton","AXCheckBox","AXRadioButton","AXMenuButton","AXPopUpButton","AXTab"].contains(role),
+          title.range(of:"^[A-Za-z ]{1,48}$", options:.regularExpression) != nil,
+          ["open","save","save as","cancel","close","ok","find","next","previous","back","forward",
+           "help","done","edit","search","replace","undo","redo","copy","paste","select all","new",
+           "cut","zoom","minimize","bold","italic","underline","show details","hide details",
+           "preferences","settings","clear","reset","continue","stop","pause","play","refresh"]
+            .contains(title.lowercased()) else { return title.isEmpty ? "" : "[redacted]" }
+    return title
+}
+
+private func checkedMetadata(_ item: AXUIElement, _ pid: pid_t) throws -> (String,[String]) {
+    var owner: pid_t = 0
+    guard AXUIElementGetPid(item,&owner) == .success, owner == pid else { throw Fault("ax_owner_changed") }
+    func read(_ key: String) throws -> CFTypeRef? {
+        var raw: CFTypeRef?
+        switch AXUIElementCopyAttributeValue(item,key as CFString,&raw) {
+        case .success: return raw
+        case .attributeUnsupported,.noValue: return nil
+        default: throw Fault("ax_tree_incomplete")
+        }
+    }
+    guard let role = try read("AXRole") as? String,
+          role.range(of:"^AX[A-Za-z]{1,64}$",options:.regularExpression) != nil else { throw Fault("ax_tree_unavailable") }
+    if let protected = try read("AXProtectedContent"), protected as? Bool != false { throw Fault("sensitive_control") }
+    var labels = [String]()
+    for key in ["AXSubrole","AXIdentifier","AXTitle","AXDescription","AXHelp","AXPlaceholderValue"] {
+        let label = try read(key) as? String ?? ""
+        guard label.utf8.count <= 2048 else { throw Fault("ax_label_limit") }
+        guard (role+" "+label).range(of:#"secure|protected|password|passcode|passphrase|credential|secret|token|credit.?card|otp|\bpin\b|verification.?code|api.?key|bearer|nvapi-|sk-"#,
+            options:[.regularExpression,.caseInsensitive]) == nil else { throw Fault("sensitive_control") }
+        labels.append(label)
+    }
+    return (role,labels)
+}
+
+private func exactWindow(_ pid: pid_t, _ rect: [Double]) throws -> CGWindowID {
+    guard rect.count == 4, let windows = CGWindowListCopyWindowInfo(
+        [.optionOnScreenOnly,.excludeDesktopElements],kCGNullWindowID) as? [Object] else { throw Fault("window_unavailable") }
+    let box = CGRect(x:rect[0],y:rect[1],width:rect[2],height:rect[3])
+    let candidates = windows.compactMap { row -> CGWindowID? in
+        guard row[kCGWindowOwnerPID as String] as? pid_t == pid,
+              row[kCGWindowLayer as String] as? Int == 0,
+              let info = row[kCGWindowBounds as String] as? Object,
+              CGRect(dictionaryRepresentation:info as CFDictionary) == box else { return nil }
+        return row[kCGWindowNumber as String] as? CGWindowID
+    }
+    guard candidates.count == 1, let number = candidates.first else { throw Fault("ambiguous_or_missing_window") }
+    return number
+}
+
+private func semanticTree(_ window: AXUIElement, _ control: AXUIElement, _ pid: pid_t,
+                          _ number: CGWindowID?) throws -> (hash:String, tree:[Object], focused:String) {
+    var queue = [(window,"","0")]
     var rows = [Object]()
+    var summaries = [Object]()
+    var focusID = ""
     let start = ProcessInfo.processInfo.systemUptime
     while rows.count < queue.count {
         guard queue.count <= 256, ProcessInfo.processInfo.systemUptime - start < 2 else { throw Fault("ax_tree_limit") }
-        let item = queue[rows.count]
-        guard let role = attribute(item,"AXRole") as? String else { throw Fault("ax_tree_unavailable") }
-        let names = ["AXTitle","AXIdentifier","AXSubrole","AXDescription","AXPlaceholderValue"]
-        let labels = names.map { attribute(item,$0) as? String ?? "" }
-        let sensitive = labels.joined(separator:" ").range(of:"secure|password|passcode|credential|secret|token|credit.?card|otp",
-            options:[.regularExpression,.caseInsensitive]) != nil
-        guard !sensitive else { throw Fault("sensitive_control") }
+        let (item,parent,path) = queue[rows.count]
+        let (role,labels) = try checkedMetadata(item,pid)
+        if rows.count > 0 {
+            guard role != "AXWindow" else { throw Fault("ax_window_changed") }
+            if let other = element(item,"AXWindow"), !CFEqual(other,window) { throw Fault("ax_window_changed") }
+        }
+        let id = try digest(["pid":pid,"window":number ?? 0,"path":path,"role":role,"identifier":labels[1]])
         var children: CFTypeRef?
         let code = AXUIElementCopyAttributeValue(item,kAXChildrenAttribute as CFString,&children)
-        guard code == .success || code == .attributeUnsupported || code == .noValue else { throw Fault("ax_tree_incomplete") }
+        guard code == .success || code == .attributeUnsupported || code == .noValue,
+              code != .success || children is [AXUIElement] else { throw Fault("ax_tree_incomplete") }
         let nodes = children as? [AXUIElement] ?? []
         guard queue.count + nodes.count <= 256 else { throw Fault("ax_tree_limit") }
-        queue.append(contentsOf:nodes)
-        var row:Object = ["role":role,"labels":labels,"children":nodes.count,"frame":bounds(item) ?? [],
-                          "enabled":attribute(item,"AXEnabled") as? Bool ?? false,
-                          "selected":attribute(item,"AXSelected") as? Bool ?? false]
-        if role == "AXTextArea" || role == "AXStaticText" || role == "AXScrollBar" {
-            if let v = attribute(item,"AXValue") {
-                let text = String(describing:v)
-                guard text.utf8.count <= 65536 else { throw Fault("ax_value_limit") }
-                row["value"] = try digest(["v":text])
-            }
+        for (i,child) in nodes.enumerated() { queue.append((child,id,path+"."+String(i))) }
+        let focused = CFEqual(control,item)
+        if focused {
+            guard focusID.isEmpty else { throw Fault("ambiguous_focus") }
+            focusID = id
         }
+        let summary:Object = ["element_id":id,"parent_id":parent,"role":role,"title":safeName(labels[2],role:role),
+                              "frame":bounds(item) ?? [],"focused":focused,
+                              "enabled":attribute(item,"AXEnabled") as? Bool ?? false,
+                              "selected":attribute(item,"AXSelected") as? Bool ?? false]
+        summaries.append(summary)
+        var row = summary
+        row["labels"] = try digest(["labels":labels])
         rows.append(row)
     }
-    return try digest(["nodes":rows])
+    guard !focusID.isEmpty else { throw Fault("ax_focus_missing") }
+    if number != nil {
+        for (i,entry) in queue.enumerated() where ["AXTextArea","AXStaticText","AXScrollBar"].contains(rows[i]["role"] as? String ?? "") {
+            guard ProcessInfo.processInfo.systemUptime - start < 2, !IsSecureEventInputEnabled(),
+                  NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+                  let current = element(AXUIElementCreateApplication(pid),"AXFocusedWindow"),CFEqual(current,window)
+                else { throw Fault("unsafe_or_missing_focus") }
+            let (role,labels) = try checkedMetadata(entry.0,pid)
+            guard role == rows[i]["role"] as? String, try digest(["labels":labels]) == rows[i]["labels"] as? String
+                else { throw Fault("ax_tree_changed") }
+            if let v = attribute(entry.0,"AXValue") {
+                let text = String(describing:v)
+                guard text.utf8.count <= 65536 else { throw Fault("ax_value_limit") }
+                rows[i]["value"] = try digest(["v":text])
+            }
+        }
+    }
+    return (try digest(["nodes":rows]),summaries,focusID)
 }
 
-private func focus(_ pid: pid_t) throws -> Object {
+private func focus(_ pid: pid_t, scoped: Bool, expected: CGWindowID?) throws -> Object {
     guard AXIsProcessTrusted(), !IsSecureEventInputEnabled() else { return [:] }
     let app = AXUIElementCreateApplication(pid)
     AXUIElementSetMessagingTimeout(app,0.5)
@@ -90,9 +165,13 @@ private func focus(_ pid: pid_t) throws -> Object {
           let owner = element(control,"AXWindow"), CFEqual(window,owner),
           let w = bounds(window), let b = bounds(control),
           let role = attribute(control,"AXRole") as? String else { return [:] }
-    let subrole = attribute(control,"AXSubrole") as? String ?? ""
-    let label = attribute(control,"AXTitle") as? String ?? ""
-    let identifier = attribute(control,"AXIdentifier") as? String ?? ""
+    let number = scoped ? try exactWindow(pid,w) : nil
+    guard expected == nil || number == expected else { throw Fault("window_changed") }
+    let (_,labels) = try checkedMetadata(control,pid)
+    let subrole = labels[0]
+    let identifier = labels[1]
+    let label = labels[2]
+    let tree = try semanticTree(window,control,pid,number)
     let title = attribute(window,"AXTitle") as? String ?? ""
     let windowID = attribute(window,"AXIdentifier") as? String ?? ""
     var selection = [Int]()
@@ -103,14 +182,13 @@ private func focus(_ pid: pid_t) throws -> Object {
             selection = [range.location,range.length]
         }
     }
-    let tree = try treeDigest(window)
-    let signature = try digest(["tree":tree,"selection":selection,"window":w,"title":title,"windowID":windowID,
+    let signature = try digest(["tree":tree.hash,"selection":selection,"window":w,"title":title,"windowID":windowID,
                                 "bounds":b,"id":identifier,"label":label,"role":role,"subrole":subrole])
     let sensitive = [subrole,label,identifier].joined(separator:" ").range(
         of:"secure|password|secret|token|passcode|credential|credit.?card|otp",
         options:[.regularExpression,.caseInsensitive]) != nil
     let editable = role == "AXTextArea" || (role == "AXTextField" && subrole == "AXSearchField")
-    return ["selection":selection,"tree_hash":tree,"windowBounds":w,"focus":signature,"inputAllowed":!sensitive,
+    return ["selection":selection,"tree_hash":tree.hash,"element_id":tree.focused,"tree":scoped ? tree.tree : [],"windowBounds":w,"focus":signature,"inputAllowed":!sensitive,
             "typingAllowed":!sensitive && editable && attribute(control,"AXEnabled") as? Bool == true]
 }
 
@@ -126,7 +204,7 @@ private func verifyPoint(_ p: CGPoint, _ pid: pid_t) throws {
           else { throw Fault("pointer_target_uncertain") }
 }
 
-func environment(observe: Bool = true, scope: String? = nil) throws -> Object {
+func environment(observe: Bool = true, scope: String? = nil, expected: CGWindowID? = nil) throws -> Object {
     let s = CGSessionCopyCurrentDictionary() as? Object
     guard s?[kCGSessionOnConsoleKey as String] as? Bool == true,
           s?[kCGSessionLoginDoneKey as String] as? Bool == true,
@@ -135,6 +213,7 @@ func environment(observe: Bool = true, scope: String? = nil) throws -> Object {
           app.bundleIdentifier != "com.apple.loginwindow",
           let pointer = CGEvent(source:nil)?.location else { throw Fault("inactive_or_locked") }
     if let scope, app.bundleIdentifier != scope { throw Fault("wrong_application") }
+    if observe && scope != nil && !CGPreflightScreenCaptureAccess() { throw Fault("screen_recording_required") }
     var ids = [CGDirectDisplayID](repeating:0,count:32)
     var count: UInt32 = 0
     guard CGGetActiveDisplayList(32,&ids,&count) == .success, count > 0, count < 32
@@ -146,7 +225,7 @@ func environment(observe: Bool = true, scope: String? = nil) throws -> Object {
         return ["id":id,"x":r.minX,"y":r.minY,"width":r.width,"height":r.height,
                 "pixelWidth":mode.pixelWidth,"pixelHeight":mode.pixelHeight]
     }
-    return ["focusState":observe ? try focus(app.processIdentifier) : Object(),"pid":app.processIdentifier, "app":app.bundleIdentifier ?? "unknown",
+    return ["focusState":observe ? try focus(app.processIdentifier,scoped:scope != nil,expected:expected) : Object(),"pid":app.processIdentifier, "app":app.bundleIdentifier ?? "unknown",
             "pointer":["x":pointer.x,"y":pointer.y],"displays":displays,
             "screenRecording":CGPreflightScreenCaptureAccess(),"accessibility":AXIsProcessTrusted()]
 }
@@ -167,34 +246,20 @@ private struct ScopedWindow {
               let process = env["pid"] as? pid_t else { throw Fault("wrong_application") }
         guard !IsSecureEventInputEnabled(),
               let focus = env["focusState"] as? Object, focus["inputAllowed"] as? Bool == true,
-              let rect = focus["windowBounds"] as? [Double], rect.count == 4,
-              let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly,.excludeDesktopElements],
-                                                       kCGNullWindowID) as? [Object]
-            else { throw Fault("unsafe_or_missing_focus") }
+              let rect = focus["windowBounds"] as? [Double], rect.count == 4 else { throw Fault("unsafe_or_missing_focus") }
         let bounds = CGRect(x:rect[0],y:rect[1],width:rect[2],height:rect[3])
-        let candidates = windows.compactMap { row -> CGWindowID? in
-            guard row[kCGWindowOwnerPID as String] as? pid_t == process,
-                  row[kCGWindowLayer as String] as? Int == 0,
-                  let info = row[kCGWindowBounds as String] as? Object,
-                  CGRect(dictionaryRepresentation:info as CFDictionary) == bounds
-                else { return nil }
-            return row[kCGWindowNumber as String] as? CGWindowID
-        }
-        guard candidates.count == 1, let number = candidates.first else {
-            throw Fault("ambiguous_or_missing_window")
-        }
-        id = number
+        id = try exactWindow(process,rect)
         pid = process
         frame = bounds
         var state = env
         state.removeValue(forKey:"pointer")
         state["windowID"] = id
-        context = "window-" + (try digest(state))
+        context = "window-\(process)-\(id)-" + (try digest(state))
     }
 }
 
-private func scopedObservation(_ bundle: String, _ expected: CGWindowID?, stream: Bool = false) async throws -> Object {
-    let env = try environment(scope:bundle)
+private func scopedObservation(_ bundle: String, _ expected: CGWindowID?, stream: Bool = false, includePNG: Bool = false) async throws -> Object {
+    let env = try environment(scope:bundle,expected:expected)
     let target = try ScopedWindow(env,bundle)
     guard expected == nil || expected == target.id else { throw Fault("window_changed") }
     let content = try await SCShareableContent.excludingDesktopWindows(true,onScreenWindowsOnly:true)
@@ -203,14 +268,19 @@ private func scopedObservation(_ bundle: String, _ expected: CGWindowID?, stream
           window.owningApplication?.bundleIdentifier == bundle, window.frame == target.frame,
           window.isOnScreen, window.frame.width <= 8192, window.frame.height <= 8192
         else { throw Fault("window_unavailable") }
-    guard try ScopedWindow(environment(scope:bundle),bundle).context == target.context else { throw Fault("changed_during_capture") }
-    let capture = try await captureWindow(window,stream:stream)
-    guard try ScopedWindow(environment(scope:bundle),bundle).context == target.context else { throw Fault("changed_during_capture") }
+    guard try ScopedWindow(environment(scope:bundle,expected:target.id),bundle).context == target.context else { throw Fault("changed_during_capture") }
+    let capture = try await captureWindow(window,stream:stream,includePNG:includePNG)
+    guard try ScopedWindow(environment(scope:bundle,expected:target.id),bundle).context == target.context else { throw Fault("changed_during_capture") }
     let focus = env["focusState"] as! Object
     let ops = focus["typingAllowed"] as? Bool == true ? ["text","key"] : []
-    return ["ok":true,"screenRecording":true,"accessibility":true,"app":bundle,"bundle":bundle,"windowID":target.id,
+    var observation:Object = ["ok":true,"screenRecording":true,"accessibility":true,"app":bundle,"bundle":bundle,"windowID":target.id,
+            "pid":target.pid,"window_frame":focus["windowBounds"] as! [Double],"tree":focus["tree"] as! [Object],
             "context":target.context,"focusState":focus,"operations":ops,
-            "ocr":capture.ocr,"screenshot_hash":capture.hash]
+            "capture_geometry":capture.geometry,"ocr_boxes":capture.boxes,
+            "observed_at_ms":Int(Date().timeIntervalSince1970*1000),"observation_id":UUID().uuidString,
+            "untrusted":true,"ocr":capture.ocr,"screenshot_hash":capture.hash]
+    if let png = capture.png { observation["screens"] = [png] }
+    return observation
 }
 
 func point(_ x:Int?, _ y:Int?, _ displays:[Object]) throws -> CGPoint {
@@ -223,7 +293,17 @@ func point(_ x:Int?, _ y:Int?, _ displays:[Object]) throws -> CGPoint {
 }
 
 func act(_ c:Command, _ displays:[Object]) throws {
-    let current = try environment()
+    func currentEnvironment() throws -> Object {
+        guard let context = c.context, context.hasPrefix("window-") else { return try environment() }
+        let fields = context.split(separator:"-",maxSplits:3)
+        guard fields.count == 4, let pid = pid_t(fields[1]), let window = CGWindowID(fields[2]),
+              let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier == pid,
+              let bundle = app.bundleIdentifier else { throw Fault("permissions_or_context_changed") }
+        return try environment(scope:bundle,expected:window)
+    }
+    guard CGPreflightPostEventAccess() else { throw Fault("post_event_required") }
+    guard CGPreflightListenEventAccess() else { throw Fault("input_monitoring_required") }
+    let current = try currentEnvironment()
     func matches(_ env: Object) throws -> Bool {
         if c.context?.hasPrefix("window-") == true {
             guard ["text","key"].contains(c.op), let app = env["app"] as? String else { return false }
@@ -258,7 +338,7 @@ func act(_ c:Command, _ displays:[Object]) throws {
             for e in [down,up] { e.keyboardSetUnicodeString(stringLength:chars.count,unicodeString:chars) }
         }
         let modifiers: CGEventFlags = [.maskControl,.maskAlternate,.maskCommand,.maskShift,.maskSecondaryFn]
-        guard try matches(environment()), !IsSecureEventInputEnabled(),
+        guard try matches(currentEnvironment()), !IsSecureEventInputEnabled(), CGPreflightPostEventAccess(), CGPreflightListenEventAccess(),
               CGEventSource.flagsState(.combinedSessionState).intersection(modifiers).isEmpty
             else { throw Fault("focus_or_modifiers_changed") }
         down.flags = []
@@ -281,7 +361,7 @@ func act(_ c:Command, _ displays:[Object]) throws {
         }
         try verifyPoint(p,pid)
         if end != p { try verifyPoint(end,pid) }
-        guard try digest(environment()) == c.context else { throw Fault("focus_changed") }
+        guard CGPreflightPostEventAccess(), CGPreflightListenEventAccess(), try digest(environment()) == c.context else { throw Fault("focus_changed") }
         for event in events { event.postToPid(pid) }
     default: throw Fault("unknown_action")
     }
@@ -296,7 +376,7 @@ private func accessibility(_ c:Command) throws -> Object {
     let missing = ["accessibility","screenRecording","inputMonitoring","postEvent"].filter { permissions[$0] as? Bool != true }
     let env: Object
     let trace = UUID().uuidString
-    do { env = try environment(observe:c.op != "ax_preflight" && missing.isEmpty && c.scope != nil, scope:missing.isEmpty ? c.scope : nil) }
+    do { env = try environment(observe:c.op != "ax_preflight" && missing.isEmpty && c.scope != nil, scope:missing.isEmpty ? c.scope : nil,expected:c.windowID) }
     catch { return ["ok":false,"status":"blocked","trace_id":trace,"error":(error as? Fault)?.reason ?? "inactive_or_locked","missing":missing,"permissions":permissions] }
     if !missing.isEmpty {
         return ["ok":false,"status":"blocked","trace_id":trace,"error":missing[0]+"_required","missing":missing,"permissions":permissions]
@@ -310,6 +390,7 @@ private func accessibility(_ c:Command) throws -> Object {
     guard let node = element(app,"AXFocusedUIElement"),let rect = bounds(node),
           let role = attribute(node,"AXRole") as? String,
           let state = env["focusState"] as? Object else { throw Fault("unsafe_or_missing_focus") }
+    _ = try checkedMetadata(node,target.pid)
     let title = attribute(node,"AXTitle") as? String ?? ""
     let labels = ["AXTitle","AXSubrole","AXIdentifier","AXDescription","AXHelp","AXPlaceholderValue"]
         .compactMap{ attribute(node,$0) as? String }.joined(separator:" ")
@@ -340,15 +421,16 @@ private func accessibility(_ c:Command) throws -> Object {
             visible = [range.location,range.length]
         }
     }
-    let record:Object = ["visible_range":visible,"node_id":"focused","role":role,"title":String(title.prefix(128)),
+    let record:Object = ["visible_range":visible,"node_id":"focused","element_id":state["element_id"] as! String,"role":role,"title":safeName(title,role:role),
                          "enabled":enabled,"actions":actions,"frame":rect,"value":NSNull(),"value_hash":try digest(["value":raw]),"selection":state["selection"] as? [Int] ?? [],"native_actions":nativeActions.sorted()]
     let generation = try digest(["bundle":bundle,"window":target.id,"pid":target.pid])
     let signature = try digest(["focus":target.context,"node":record,"raw":raw,"labels":labels])
-    guard try ScopedWindow(environment(scope:bundle),bundle).context == target.context,
+    guard try ScopedWindow(environment(scope:bundle,expected:target.id),bundle).context == target.context,
           let current = element(app,"AXFocusedUIElement"), CFEqual(current,node)
         else { throw Fault("focus_changed") }
     if c.op == "ax_snapshot" {
-        return ["ok":true,"app":bundle,"window":target.id,"nodes":[record],
+        return ["ok":true,"app":bundle,"window":target.id,"nodes":[record],"pid":target.pid,
+                "window_frame":state["windowBounds"] as! [Double],"tree":state["tree"] as! [Object],
                 "root_generation":generation,"focus_fingerprint":signature,"tree_hash":state["tree_hash"] as! String]
     }
     let op = String(c.op.dropFirst(3))
@@ -375,7 +457,7 @@ private func accessibility(_ c:Command) throws -> Object {
                       !IsSecureEventInputEnabled(), AXIsProcessTrusted(), CGPreflightPostEventAccess(),
                       CGEventSource.flagsState(.combinedSessionState).intersection([.maskControl,.maskAlternate,.maskCommand,.maskShift,.maskSecondaryFn]).isEmpty
                     else { throw Fault("focus_or_modifiers_changed") }
-                let live = try environment(scope:bundle)
+                let live = try environment(scope:bundle,expected:target.id)
                 let checked = try ScopedWindow(live,bundle)
                 let freshLabels = ["AXTitle","AXSubrole","AXIdentifier","AXDescription","AXHelp","AXPlaceholderValue"]
                     .compactMap{ attribute(node,$0) as? String }.joined(separator:" ")
@@ -432,7 +514,7 @@ private func accessibility(_ c:Command) throws -> Object {
             if op == "drag" { events.append(try mouse(.leftMouseDragged,end)) }
             events.append(try mouse(.leftMouseUp,end))
         }
-        guard try ScopedWindow(environment(scope:bundle),bundle).context == target.context,
+        guard try ScopedWindow(environment(scope:bundle,expected:target.id),bundle).context == target.context,
               !CGEventSource.buttonState(.combinedSessionState,button:.left),
               CGEventSource.flagsState(.combinedSessionState).intersection([.maskControl,.maskAlternate,.maskCommand,.maskShift,.maskSecondaryFn]).isEmpty
               else { throw Fault("pointer_context_changed") }
@@ -478,6 +560,8 @@ private func accessibility(_ c:Command) throws -> Object {
                       after["focus_fingerprint"] as? String == fingerprint else { throw Fault("stale_capture") }
                 data["screenshot_hash"] = shot["screenshot_hash"]
                 data["ocr"] = shot["ocr"]
+                data["capture_geometry"] = shot["capture_geometry"]
+                data["ocr_boxes"] = shot["ocr_boxes"]
             }
             return data
         }
@@ -486,35 +570,17 @@ private func accessibility(_ c:Command) throws -> Object {
         if let scope = c.scope {
             guard c.op == "observe", c.capture == false, !scope.isEmpty
                 else { throw Fault("invalid_window_scope") }
-            return try await scopedObservation(scope,c.windowID)
+            return try await scopedObservation(scope,c.windowID,includePNG:c.includePNG == true)
         }
+        if c.capture == true && c.op == "observe" { throw Fault("scope_required") }
         if !["observe","health"].contains(c.op) {
             guard c.capture != true else { throw Fault("use_separate_observe") }
             guard c.context != nil else { throw Fault("observation_required") }
-            try act(c,try environment()["displays"] as! [Object])
+            try act(c,try environment(observe:false)["displays"] as! [Object])
             try await Task.sleep(for:.milliseconds(180))
         }
         var result = try environment(observe:c.op != "health")
         let context = try digest(result)
-        if c.capture == true && c.op == "observe" {
-            guard CGPreflightScreenCaptureAccess() else { throw Fault("screen_recording_required") }
-            let content = try await SCShareableContent.excludingDesktopWindows(false,onScreenWindowsOnly:true)
-            var screens = [String]()
-            for row in result["displays"] as! [Object] {
-                guard let d = content.displays.first(where:{$0.displayID == row["id"] as? UInt32})
-                    else { throw Fault("missing_display") }
-                let cfg = SCStreamConfiguration()
-                cfg.width = d.width
-                cfg.height = d.height
-                let filter = SCContentFilter(display:d,excludingWindows:[])
-                let image = try await SCScreenshotManager.captureImage(contentFilter:filter,configuration:cfg)
-                guard let data = NSBitmapImageRep(cgImage:image).representation(using:.png,properties:[:])
-                    else { throw Fault("capture_failed") }
-                screens.append(data.base64EncodedString())
-            }
-            guard try digest(environment()) == context else { throw Fault("changed_during_capture") }
-            result["screens"] = screens
-        }
         result["ok"] = true
         result["context"] = context
         result["observation"] = UUID().uuidString

@@ -78,7 +78,7 @@ ollama pull qwen3:0.6b
 python3 v.py start 'Report host system info with only one system info step'
 ```
 
-The model proposes a DAG. Inspect it with result before run. Invalid JSON, unsupported actions and unavailable endpoints fail. Small models can fail even simple instructions. The start command sends the instruction, app aliases and schema. The agent command supports repeated observations with separate confirmation before each provider request. Desktop PNG sharing requires --screen and a vision-enabled provider. The exact instruction "Report my system information" now uses a deterministic local plan. Use run TASK to execute that plan.
+The model proposes a DAG. Inspect it with result before run. Invalid JSON, unsupported actions and unavailable endpoints fail. Small models can fail even simple instructions. The start command sends the instruction, app aliases and schema. The agent command supports repeated observations with separate confirmation before each provider request. See [selected window setup](docs/perception/README.md). PNG sharing requires --app, --screen, a vision-enabled route and separate consent. The exact instruction "Report my system information" now uses a deterministic local plan. Use run TASK to execute that plan.
 
 For NVIDIA, select a catalog model and load the key through your shell. This example uses zsh on macOS.
 

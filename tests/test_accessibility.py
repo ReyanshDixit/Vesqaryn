@@ -81,3 +81,32 @@ class SemanticPolicy(unittest.TestCase):
             self.native.return_value = {"ok":True}
             self.assertTrue(self.target.call(op,args,self.cancel)["ok"],"approved in-bounds target")
             self.assertFalse(self.target.call(op,args,self.cancel)["ok"],"pointer grant must be consumed")
+
+    def test_expired_before_and_during_revalidation(self):
+        for times in ([32],[2,32]):
+            with patch("accessibility.time.monotonic",return_value=1):
+                args = self.action(text="fixture")
+            with patch("accessibility.time.monotonic",side_effect=times):
+                result = self.target.call("type_text",args,self.cancel)
+            self.assertEqual(result["error"],"expired_observation","Expired grant reached dispatch")
+            self.assertIsNone(self.target.saved,"Expired lease retained")
+        self.native.assert_not_called()
+
+    def test_element_binding_and_minimization(self):
+        self.view.update(tree=[dict(title="a@example.org",value="hidden")])
+        self.node.update(element_id="stable",value="hidden")
+        value = self.target.call("snapshot",{},self.cancel)
+        self.assertTrue(value["ok"],"Scoped snapshot precondition failed")
+        self.assertEqual(value["state_id"],value["observation_id"],"Lease alias changed")
+        self.assertTrue(0<value["expires_in_ms"]<=30000,"Observation lifetime unbounded")
+        self.assertNotIn("hidden",str(value),"AX content escaped")
+        self.assertNotIn("@",str(value),"Private label escaped")
+        args = dict(state_id=value["state_id"],node_id="stable",text="abc")
+        self.node["element_id"]="replacement"
+        self.assertEqual(self.target.call("type_text",args,self.cancel)["error"],"focus_changed",
+                         "Element replacement must invalidate grant")
+        self.native.assert_not_called()
+        self.node["element_id"]="stable"
+        args.update(self.action(text="abc"),node_id="stable")
+        self.assertTrue(self.target.call("type_text",args,self.cancel)["ok"],"Bound element refused")
+        self.native.assert_called_once()

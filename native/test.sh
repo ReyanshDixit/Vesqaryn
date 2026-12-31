@@ -15,3 +15,5 @@ trap 'rm -rf "$tmp"' EXIT
 export CLANG_MODULE_CACHE_PATH="${TMPDIR:-/tmp}/vesqaryn-swift-$(id -u)"
 swiftc -target "$(uname -m)-apple-macos14.0" -parse-as-library SpeechGate.swift speech_test.swift -o "$tmp/speech"
 "$tmp/speech"
+swiftc -target "$(uname -m)-apple-macos14.0" -parse-as-library WindowCapture.swift geometry_test.swift -o "$tmp/geometry"
+"$tmp/geometry"
