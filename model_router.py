@@ -62,7 +62,8 @@ def resolve(cfg, role):
         require(url.scheme == "https", "credentials require HTTPS")
         require(isinstance(key,str) and re.fullmatch("[A-Z_][A-Z_0-9]*",key),
                 "invalid key environment name")
-        require(not key.startswith("MCP_") and key != "VESQ_GITHUB_READ_TOKEN","reserved connector credential")
+        require(not key.startswith("MCP_") and key not in ("VESQ_MCP_TOKEN","VESQ_GITHUB_READ_TOKEN"),
+                "reserved connector credential")
         pins = cfg.get("credential_endpoints", {})
         require(isinstance(pins, dict), "invalid credential endpoints")
         pin = NVIDIA if key == "NVIDIA_API_KEY" else pins.get(key)

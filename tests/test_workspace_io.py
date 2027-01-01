@@ -18,7 +18,7 @@ class CredentialIsolation(unittest.TestCase):
     def test_connector_credentials_never_resolve_as_models(self):
         from model_router import resolve
         endpoint = "https://example.invalid/v1"
-        for key in ("MCP_TEST","VESQ_GITHUB_READ_TOKEN"):
+        for key in ("MCP_TEST","VESQ_MCP_TOKEN","VESQ_GITHUB_READ_TOKEN"):
             cfg = dict(DEFAULT, alias="custom",
                        models={"custom":{"base":endpoint,"model":"fixture","allow_remote":True,
                                          "key_env":key}},

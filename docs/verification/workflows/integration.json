@@ -88,6 +88,39 @@
       "git": "git version 2.56.1"
     }
   },
+  "security_review_followup": {
+    "benchmark_ms": {
+      "cold_cli": {
+        "p50": 172.9,
+        "p95": 275.36
+      },
+      "samples_each": 25,
+      "warm_system": {
+        "p50": 5.28,
+        "p95": 12.41
+      }
+    },
+    "combined_results": {
+      "node": {
+        "failed": 0,
+        "passed": 4,
+        "skipped": 3
+      },
+      "python": {
+        "failed": 0,
+        "passed": 119,
+        "skipped": 15
+      }
+    },
+    "finding": "Model credentials reserved the MCP_ prefix and the GitHub read variable but omitted the exact legacy MCP token alias VESQ_MCP_TOKEN.",
+    "fix": "Reject VESQ_MCP_TOKEN together with MCP_* and VESQ_GITHUB_READ_TOKEN at model profile resolution, before any request.",
+    "focused": {
+      "failed": 0,
+      "passed": 5
+    },
+    "regression": "The expanded credential-isolation case failed before the fix and passed afterward for all three alias cases; no real credentials or provider calls.",
+    "reviewed_head": "68e49fa5443fdfd2d396c80178ec3253a94870c7"
+  },
   "test_limits": [
     "No macOS native, physical microphone, AX/OCR, mixed-DPI, takeover, authenticated provider, GitHub auth or external OAuth evidence in this Linux run.",
     "Cloud Chromium wrapper exists but its executable is missing; live browser checks skipped. Docker binary and live model service unavailable.",
