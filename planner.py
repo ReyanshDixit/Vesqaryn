@@ -84,12 +84,15 @@ def validate(plan, cfg, *, scoped=False) -> list[Step]:
             require(type(v) is typ and (typ!=str or v.strip()))
         if k in ("browser","desktop","launch") and a["op"] not in ("tabs","observe","health"):
             require(cfg.get("disposable_target") is True,"mutations require disposable_target opt-in")
+        if k=="mcp":
+            from mcp_transport import public_data
+            public_data(a)
         if k=="terminal":
             require(a["argv"] and all(type(x) is str for x in a["argv"]))
             require(type(a.get("timeout",30)) is int and 0<a.get("timeout",30)<=cfg["seconds"])
         if k=="skill" and a["op"]=="run":
             resolved = cfg.get("skills",{}).get(a["name"],{}).get("kind")
-            require(resolved in ("terminal","mcp") and resolved not in cfg.get("deny",[]),
+            require(resolved in ("terminal","mcp","workspace") and resolved not in cfg.get("deny",[]),
                     "unknown or denied skill")
         if k=="note":
             require(re.fullmatch("[A-Za-z0-9_-]{1,80}",a["name"]))

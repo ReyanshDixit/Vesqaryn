@@ -1,5 +1,6 @@
 """One operation per inherited socket on POSIX or anonymous stdio pipes on Windows."""
 import hmac
+import re
 import json
 import os
 import secrets
@@ -144,9 +145,12 @@ def request(step,cfg,cancel,operation_id=None):
             reserved = {"NVIDIA_API_KEY","OPENAI_API_KEY"}
             reserved.update(p["key_env"].upper() for p in cfg.get("models",{}).values()
                             if p.get("key_env"))
-            if name.upper() in reserved or name.upper().startswith(("PYTHON","LD_","DYLD_")):
+            if (not re.fullmatch("MCP_[A-Z0-9_]{1,80}",name) or name in reserved or
+                    sum(str(entry.get("token_env","")).upper()==name for entry in cfg["mcp"].values())!=1):
                 raise ValueError("reserved credential name")
             # Remap to a fixed child variable. Never let config set arbitrary child env.
+            if server.get("token_url") != server.get("url") or not server.get("url","").startswith("https://"):
+                raise ValueError("unbound MCP credential")
             env["VESQ_MCP_TOKEN"] = os.environ[name]
             scoped["mcp"][alias] = dict(server,token_env="VESQ_MCP_TOKEN")
     packet = Request(version=1,ticket=ticket,operation_id=op,step=dict(step,after=[]),cfg=scoped)

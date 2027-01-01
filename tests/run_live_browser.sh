@@ -36,4 +36,4 @@ while [ ! -s "$profile/DevToolsActivePort" ]; do
     count=$((count+1))
 done
 port=$(head -n1 "$profile/DevToolsActivePort")
-VESQ_TEST_CDP="http://127.0.0.1:$port" python3 -m unittest discover -s tests -p test_live_browser.py -v
+VESQ_TEST_CDP="http://127.0.0.1:$port" node --test tests/browser.test.mjs

@@ -17,7 +17,7 @@ from target import dispatch
 
 SECRET = re.compile(r'(?i)\b(?:sk-|nvapi-|gh[pousr]_|github_pat_|AKIA|eyJ)[\w.\-]{5,}|'
                     r'\b(?:bearer|api[ _-]?key|password|secret|token|passcode)\b\s*[:=]?\s*\S+|'
-                    r'\b(?:\d[ -]?){13,19}\b|[\w.+-]+@[\w.-]+\.\w+')
+                    r'\b(?:\d[ -]?){13,19}\b|(?<![\w.+-])[\w.+-]+@[\w.-]+\.\w+')
 BLOCKED = "Reconcile previous effect first"
 
 
