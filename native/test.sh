@@ -17,3 +17,5 @@ swiftc -target "$(uname -m)-apple-macos14.0" -parse-as-library SpeechGate.swift 
 "$tmp/speech"
 swiftc -target "$(uname -m)-apple-macos14.0" -parse-as-library WindowCapture.swift geometry_test.swift -o "$tmp/geometry"
 "$tmp/geometry"
+swiftc -target "$(uname -m)-apple-macos14.0" -parse-as-library -D APPLICATION_POLICY_TEST Desktop.swift WindowCapture.swift application_test.swift -o "$tmp/application"
+"$tmp/application"

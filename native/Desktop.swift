@@ -215,7 +215,15 @@ private func focus(_ pid: pid_t, scoped: Bool, expected: CGWindowID?) throws -> 
             "typingAllowed":!sensitive && editable && attribute(control,"AXEnabled") as? Bool == true]
 }
 
-func environment(observe: Bool = true, scope: String? = nil, expected: CGWindowID? = nil) throws -> Object {
+func checkApplication(_ bundle:String?, preflight:Bool) throws {
+    guard let bundle, !bundle.isEmpty,
+          !["com.apple.SecurityAgent","com.apple.systempreferences","com.apple.AuthorizationHost",
+            "com.apple.keychainaccess","com.apple.Passwords","com.apple.ScriptEditor2"].contains(bundle),
+          preflight || !["com.apple.Terminal","com.googlecode.iterm2"].contains(bundle)
+        else { throw Fault("manual_application") }
+}
+
+func environment(observe: Bool = true, scope: String? = nil, expected: CGWindowID? = nil, preflight: Bool = false) throws -> Object {
     let s = CGSessionCopyCurrentDictionary() as? Object
     guard s?[kCGSessionOnConsoleKey as String] as? Bool == true,
           s?[kCGSessionLoginDoneKey as String] as? Bool == true,
@@ -223,10 +231,7 @@ func environment(observe: Bool = true, scope: String? = nil, expected: CGWindowI
           let app = NSWorkspace.shared.frontmostApplication,
           app.bundleIdentifier != "com.apple.loginwindow",
           let pointer = CGEvent(source:nil)?.location else { throw Fault("inactive_or_locked") }
-    guard !["com.apple.SecurityAgent","com.apple.systempreferences","com.apple.AuthorizationHost",
-            "com.apple.keychainaccess","com.apple.Passwords","com.apple.Terminal",
-            "com.googlecode.iterm2","com.apple.ScriptEditor2"].contains(app.bundleIdentifier ?? "")
-        else { throw Fault("manual_application") }
+    try checkApplication(app.bundleIdentifier,preflight:preflight && !observe && scope == nil && expected == nil)
     if let scope, app.bundleIdentifier != scope { throw Fault("wrong_application") }
     if observe && scope != nil && !CGPreflightScreenCaptureAccess() { throw Fault("screen_recording_required") }
     var ids = [CGDirectDisplayID](repeating:0,count:32)
@@ -240,6 +245,7 @@ func environment(observe: Bool = true, scope: String? = nil, expected: CGWindowI
         return ["id":id,"x":r.minX,"y":r.minY,"width":r.width,"height":r.height,
                 "pixelWidth":mode.pixelWidth,"pixelHeight":mode.pixelHeight]
     }
+    if preflight { return [:] }
     return ["focusState":observe ? try focus(app.processIdentifier,scoped:scope != nil,expected:expected) : Object(),"pid":app.processIdentifier, "app":app.bundleIdentifier ?? "unknown",
             "pointer":["x":pointer.x,"y":pointer.y],"displays":displays,
             "screenRecording":CGPreflightScreenCaptureAccess(),"accessibility":AXIsProcessTrusted()]
@@ -331,7 +337,14 @@ private func accessibility(_ c:Command, windowContext: Bool = false) throws -> O
     let missing = ["accessibility","screenRecording","inputMonitoring","postEvent"].filter { permissions[$0] as? Bool != true }
     let env: Object
     let trace = UUID().uuidString
-    do { env = try environment(observe:c.op != "ax_preflight" && missing.isEmpty && c.scope != nil, scope:missing.isEmpty ? c.scope : nil,expected:c.windowID) }
+    do {
+        if c.op == "ax_preflight" {
+            env = try environment(observe:false,preflight:true)
+        } else {
+            env = try environment(observe:missing.isEmpty && c.scope != nil,
+                                  scope:missing.isEmpty ? c.scope : nil,expected:c.windowID)
+        }
+    }
     catch { return ["ok":false,"status":"blocked","trace_id":trace,"error":(error as? Fault)?.reason ?? "inactive_or_locked","missing":missing,"permissions":permissions] }
     if !missing.isEmpty {
         return ["ok":false,"status":"blocked","trace_id":trace,"error":missing[0]+"_required","missing":missing,"permissions":permissions]
@@ -568,7 +581,10 @@ private func accessibility(_ c:Command, windowContext: Bool = false) throws -> O
             "root_generation":generation,"app":bundle,"window":target.id]
 }
 
-@main struct Desktop {
+#if !APPLICATION_POLICY_TEST
+@main
+#endif
+struct Desktop {
     static func run() async throws -> Object {
         let input = FileHandle.standardInput.readData(ofLength:65537)
         guard input.count <= 65536 else { throw Fault("oversized") }
