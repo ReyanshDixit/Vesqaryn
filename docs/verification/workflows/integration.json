@@ -1,0 +1,97 @@
+{
+  "baseline": "55ee51b60484dc169e27a48d7608de5b2f57c641",
+  "baseline_results": {
+    "node": {
+      "failed": 0,
+      "passed": 3,
+      "skipped": 3
+    },
+    "python": {
+      "failed": 0,
+      "passed": 80,
+      "skipped": 15
+    }
+  },
+  "benchmark_ms": {
+    "baseline": {
+      "cold_cli": {
+        "p50": 140.97,
+        "p95": 269.71
+      },
+      "warm_system": {
+        "p50": 3.18,
+        "p95": 9.58
+      }
+    },
+    "combined": {
+      "cold_cli": {
+        "p50": 143.0,
+        "p95": 215.19
+      },
+      "warm_system": {
+        "p50": 3.4,
+        "p95": 7.79
+      }
+    },
+    "samples_each": 25
+  },
+  "combined_conflicts": {
+    "policy": "Preserve both parent safeguards, scoped redaction, geometry/application tests and cross-architecture builds.",
+    "resolved": [
+      "SHA256SUMS",
+      "live.py",
+      "native/test.sh"
+    ]
+  },
+  "combined_results": {
+    "node": {
+      "failed": 0,
+      "passed": 4,
+      "skipped": 3
+    },
+    "python": {
+      "failed": 0,
+      "passed": 119,
+      "skipped": 15
+    }
+  },
+  "command": "sh check.sh",
+  "date": "2027-01-01",
+  "environment": {
+    "compiler": "Debian cc 14.2.0",
+    "git": "2.56.1",
+    "node": "24.24.0",
+    "os": "Linux x86_64",
+    "python": "3.12.16"
+  },
+  "parents": [
+    "fc5ba6f091acaec2e26d2168b426df2c63b36ddc",
+    "f57e9a502da5dd24813622d5cb383d8f1ebdcf82"
+  ],
+  "production": "NO-GO",
+  "repo_demo": {
+    "base": "4f1108aa18b27a141c4aa5ea5883c5bc13575828",
+    "branch": "feature/fix-total",
+    "cleaned": true,
+    "command": "python3 v.py repo demo",
+    "diff_sha256": "521dec3070a5d4046ebda87bec438c8071888380b14cd81c38bc2ba962ca4d99",
+    "expected_and_observed_exit_codes": {
+      "after": 0,
+      "before": 11
+    },
+    "head": "515b0e85cdd81037227c7eedf723541bc4457adc",
+    "remote_write": false,
+    "state": "local_diff_for_review",
+    "trace_id": "ecb34cff26d64bb1a26b3dda074b0248",
+    "versions": {
+      "compiler": "cc (Debian 14.2.0-19) 14.2.0",
+      "git": "git version 2.56.1"
+    }
+  },
+  "test_limits": [
+    "No macOS native, physical microphone, AX/OCR, mixed-DPI, takeover, authenticated provider, GitHub auth or external OAuth evidence in this Linux run.",
+    "Cloud Chromium wrapper exists but its executable is missing; live browser checks skipped. Docker binary and live model service unavailable.",
+    "No private inputs, personal accounts, models or paid endpoints used.",
+    "The combined hosted run must independently pass on its exact head. Historical source-branch tests do not qualify the combined tree."
+  ]
+}

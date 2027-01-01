@@ -51,6 +51,13 @@ class LiveTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             checked([dict(id="evil",kind="terminal",after=[],args=dict(op="run",argv=["echo"]))],src,self.cfg)
 
+    def test_combined_redaction_bounds(self):
+        ordinary = "a" * 8192
+        self.assertEqual(clean(ordinary),ordinary)
+        self.assertEqual(clean("Contact fixture@example.org"),"Contact [redacted]")
+        src = view(self.raw | {"ocr":"fixture@example.org"}, "desktop", self.raw["app"])
+        self.assertEqual(src["ocr"],"[redacted]")
+
     def test_filter_selectors(self):
         raw = dict(ok=True,tab="test",focused=True,url="https://example.org/?private",
                    observation="test",session="session",text="",scrollY=0,

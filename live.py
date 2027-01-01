@@ -19,7 +19,7 @@ from target import dispatch
 
 SECRET = re.compile(r'(?i)\b(?:sk-|nvapi-|gh[pousr]_|github_pat_|AKIA|eyJ)[\w.\-]{5,}|'
                     r'\b(?:bearer|api[ _-]?key|password|secret|token|passcode)\b\s*[:=]?\s*\S+|'
-                    r'\b(?:\d[ -]?){13,19}\b|[\w.+-]+@[\w.-]+\.\w+')
+                    r'\b(?:\d[ -]?){13,19}\b|(?<![\w.+-])[\w.+-]+@[\w.-]+\.\w+')
 UI_PRIVATE = re.compile(
     r'(?i)https?://[^\s<>"]+|\b(?:authorization|cookie|passphrase|access[_ -]?token|'
     r'password|otp|pin|cvv|security code|api[_ -]?key|bearer|secret|token|passcode|verification code)\b[^\n]*|'

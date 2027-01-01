@@ -8,6 +8,45 @@ A local-first computer agent targeting macOS, Linux and Windows. Launch a config
 
 Vesqaryn is independent of NVIDIA. [NVIDIA NOCA v0.0.2](docs/reference.md) is the pinned engineering reference. The local suite exercises the task lifecycle, provider decoding, permissions policy and context binding. Hosted Linux tests passed with real Qwen inference, Chromium and disposable Docker commands. These checks cover narrow tasks. Personal accounts, live desktop input, NVIDIA requests and speech remain unqualified.
 
+## Quick start and verification
+
+Use a trusted checkout with Python 3.14, Node 24, Git 2.28+ and a C11 compiler. The following exercise creates its own repository, reproduces a failing sum, repairs it on a feature branch and prints a diff and test receipt. It removes both worktrees. It uses no model, GitHub account or microphone.
+
+```sh
+git clone https://github.com/ReyanshDixit/Vesqaryn.git
+cd Vesqaryn
+shasum -a 256 -c SHA256SUMS
+python3 v.py repo demo
+sh check.sh
+```
+
+For pre-merge testing, check out the reviewed integration branch before running the commands. On macOS 14+ with the Swift SDK, run `sh native/build.sh && open native/Vesqaryn.app`. Follow [permission onboarding](docs/live.md). Use typed input to keep the microphone off. In System Settings → Privacy & Security grant only the requested access to the trusted launcher. Revoke in the same pane. Stop and relaunch to recheck. No Full Disk Access or administrator setup is required.
+
+| Path | Evidence and limit |
+|---|---|
+| MCP | [Loopback integration](tests/test_mcp_transport.py) covers JSON, single-event SSE, scoped TLS bearer, cancellation and journal review. Docker stdio launch and external OAuth remain unqualified. |
+| Workspace | [POSIX integration](tests/test_workspace_io.py) verifies named read and create grants. Windows file access is blocked. |
+| Repository | [Real Git exercise](tests/test_repo_review.py) uses generated C only. GitHub reads use fixture responses in tests. Publishing, merging and account changes stay manual. |
+| Desktop and voice | [Local qualification](docs/extensions.md#local-qualification) requires real hardware. Neither cross-compilation nor synthetic frames establish live control. |
+| Browser and model | [Browser tests](tests/browser.test.mjs) use a dedicated profile. [Model task](tests/test_channel.py) needs a separately authorized endpoint. |
+
+```mermaid
+flowchart TD
+    A[Reviewed goal or named skill] --> B[Validate plan and scope]
+    B --> C[Journal exact approval and intent]
+    C --> D[Exclusive authenticated controller]
+    D --> E[MCP or approved file]
+    D --> F[Browser or desktop]
+    E --> G[Receipt and operator review]
+    F --> G
+    G --> H[Confirm or reconcile]
+```
+
+Use [connector configuration and troubleshooting](docs/extensions.md) for named tools, file grants and repository inspection. Prefer the direct tool when available. A tool description or web page cannot authorize a second action. The Git exercise and metadata reader are separate explicit CLI commands.
+
+For an existing local OpenAI-compatible server, set `alias` to `local` and `models.local` to `{"base":"http://127.0.0.1:8080/v1","model":"your-served-id"}` in the private config. No model manager is required. For NVIDIA select an available ID with `python3 v.py provider nvidia MODEL_ID` and supply NVIDIA_API_KEY through a secret manager. Hosted inference may cost credits. [Custom provider and credential binding](docs/providers.md).
+
+
 ## Inspect a workflow
 
 [Architecture and NOCA comparison](docs/rebuild.md) · [Role routing](docs/routing.md) · [Named stores](docs/sandboxes.md) · [Controller contracts](docs/contracts.md)

@@ -26,6 +26,11 @@ def local(step, cfg, cancel, db):
                 conn.execute("INSERT INTO notes VALUES (?,?)",(args["name"],args["text"]))
             row = conn.execute("SELECT body FROM notes WHERE name=?",(args["name"],)).fetchone()
             return {"ok":bool(row and row[0]==args.get("text",row[0])), "body":row and row[0]}
+    if kind=="skill" and args.get("op")=="run":
+        skill = cfg["skills"][args["name"]]
+        if skill["kind"]=="workspace":
+            from workspace_io import perform
+            return perform(skill["args"],cancel)
     if kind=="launch":
         from platforms import launch
         return launch(args["name"],cfg,cancel)
