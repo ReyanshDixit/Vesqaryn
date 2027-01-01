@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import plistlib
 import re
 import subprocess
 import time
@@ -22,6 +23,9 @@ def run(*cmd, data=b""):
 def executable(name, cfg, system):
     check(cfg.get("disposable_target") is True and isinstance(name, str))
     raw = cfg.get("apps", {}).get(name)
+    if system == "Darwin" and isinstance(raw, dict):
+        check(set(raw)=={"path","bundle_id"} and isinstance(raw["bundle_id"],str))
+        raw = raw["path"]
     check(isinstance(raw, str) and raw and raw.isprintable())
     path = Path(raw)
     check(path.is_absolute() and str(path.resolve(strict=True)) == raw)
@@ -41,24 +45,46 @@ def launch(name, cfg, cancel):
     check(not cancel.is_set())
     path = executable(name, cfg, system)
 
+    if system == "Darwin":
+        entry = cfg["apps"][name]
+        info = path/"Contents"/"Info.plist"
+        check(info.resolve(strict=True)==info and info.is_file() and info.stat().st_size<=4194304)
+        bundle = plistlib.loads(info.read_bytes()).get("CFBundleIdentifier")
+        check(isinstance(bundle,str) and re.fullmatch(r"[A-Za-z0-9.-]{1,255}",bundle))
+        check(not isinstance(entry,dict) or bundle==entry["bundle_id"])
+        check(not cancel.is_set())
+        helper = Path(__file__).parent/"native"/"Vesqaryn.app"/"Contents"/"MacOS"/"Launch"
+        data = json.dumps(dict(path=str(path),bundle_id=bundle)).encode()
+        with subprocess.Popen([helper],stdin=subprocess.PIPE,stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL,env={"PATH":"/usr/bin:/bin","HOME":os.environ["HOME"]}) as proc:
+            end = time.monotonic()+8
+            try:
+                while not cancel.is_set() and time.monotonic()<end:
+                    try:
+                        raw,_ = proc.communicate(data,timeout=.1)
+                        result = json.loads(raw)
+                        check(not cancel.is_set() and proc.returncode==0)
+                        if result.get("ok") is not True:
+                            return result
+                        check(result["bundle_id"]==bundle and result["pid"]>0 and result["observation"])
+                        return dict(result,foreground=name)
+                    except subprocess.TimeoutExpired:
+                        data = None
+                return {"ok":False,"error":"activation_uncertain"}
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+
     def front():
-        if system == "Darwin":
-            health = run(Path(__file__).parent/"native"/"desktop", data=b'{"op":"health"}')
-            check(json.loads(health).get("ok"))
-            script = "ObjC.import('AppKit'); $.NSWorkspace.sharedWorkspace.frontmostApplication.bundleURL.path.js"
-            return Path(run("/usr/bin/osascript", "-l", "JavaScript", "-e", script).decode().strip())
         return Path(state()["app"])
 
     if front() != path:
         check(not cancel.is_set())
-        if system == "Darwin":
-            run("/usr/bin/open", "-a", str(path))
-        else:
-            keep = ("PATH", "HOME", "SystemRoot", "USERPROFILE", "TEMP", "XDG_SESSION_TYPE",
-                    "DISPLAY", "XDG_SESSION_ID", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "XAUTHORITY")
-            subprocess.Popen([str(path)], cwd=path.parent, stdin=subprocess.DEVNULL,
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                             env={k: os.environ[k] for k in keep if k in os.environ})
+        keep = ("PATH", "HOME", "SystemRoot", "USERPROFILE", "TEMP", "XDG_SESSION_TYPE",
+                "DISPLAY", "XDG_SESSION_ID", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "XAUTHORITY")
+        subprocess.Popen([str(path)], cwd=path.parent, stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         env={k: os.environ[k] for k in keep if k in os.environ})
         for _ in range(15):
             check(not cancel.wait(.2))
             if front() == path:

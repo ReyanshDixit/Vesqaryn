@@ -84,3 +84,5 @@ Run sh check.sh on each target. For live Chromium run VESQ_TEST_CDP with the dis
 | Local Chromium on Intel | blocked | [Launch](F/D-first.json) failed before CDP. |
 
 The first Linux cleanup check failed to reap a detached child. Docker init required changing the PID guard and excluding both shell and init from child cleanup. An async test then found that the default 30-second timeout exceeded a 15-second session. The service now clamps the omitted timeout before validation. The provider helper's first build timed out and the next attempt reached DNS. No retries bypassed an approval. Independent review flagged pending cancellation, retention of stale responses and policy changes on disk. Regression coverage checks cancelled nonces and config invalidation. Only the current response is cached per session. Production release remains blocked.
+
+[Supervised control, app identity, cancellation and effect checks](control.md)

@@ -33,3 +33,17 @@ class PlatformChecks(unittest.TestCase):
         for change in (dict(window=2), dict(x=12),dict(height=5)):
             with self.assertRaises(PermissionError):
                 validate_input(a,current | change)
+
+    def test_pinned_bundle_mismatch_before_dispatch(self):
+        import plistlib
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as tmp:
+            app = Path(tmp).resolve()/"Example.app"
+            (app/"Contents").mkdir(parents=True)
+            (app/"Contents"/"Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier":"org.example.other"}))
+            cfg = dict(disposable_target=True, apps=dict(editor=dict(path=str(app),bundle_id="org.example.editor")))
+            self.assertEqual(executable("editor",cfg,"Darwin"),app,"Canonical pinned path must resolve")
+            with patch("platforms.platform.system",return_value="Darwin"), patch("platforms.subprocess.Popen") as start:
+                with self.assertRaises(PermissionError,msg="Replaced bundle identity must reject launch"):
+                    launch("editor",cfg,threading.Event())
+                self.assertFalse(start.called,"Bundle mismatch reached native activation")

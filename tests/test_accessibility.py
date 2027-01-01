@@ -110,3 +110,13 @@ class SemanticPolicy(unittest.TestCase):
         args.update(self.action(text="abc"),node_id="stable")
         self.assertTrue(self.target.call("type_text",args,self.cancel)["ok"],"Bound element refused")
         self.native.assert_called_once()
+
+    def test_find_scope(self):
+        self.view.update(tree=[dict(element_id="b",role="AXButton",title="Open",focused=False)])
+        result = self.target.call("find",dict(query=dict(role="AXButton",title="Open")),self.cancel)
+        self.assertTrue(result["ok"],"Find requires fresh snapshot")
+        self.assertEqual(result["matches"],["b"],"Exact lookup failed")
+        args = dict(state_id=result["state_id"],node_id="b")
+        self.assertEqual(self.target.call("press",args,self.cancel)["error"],"unsupported_action",
+                         "Unfocused control inherited input authority")
+        self.native.assert_not_called()

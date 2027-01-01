@@ -9,7 +9,8 @@ import Carbon.HIToolbox
 typealias Object = [String:Any]
 struct Fault: Error { let reason: String; init(_ s: String) { reason = s } }
 struct Command: Decodable {
-    let op: String
+    var op: String
+    var deadlineMs: Int64?
     var context: String?
     var capture: Bool?
     var includePNG: Bool?
@@ -19,6 +20,23 @@ struct Command: Decodable {
     var windowID: CGWindowID?
     var x,y,toX,toY,dy,code: Int?
     var text: String?
+}
+
+private nonisolated(unsafe) var interrupted: sig_atomic_t = 0
+
+private func ready(_ c: Command, _ pid: pid_t) throws {
+    guard interrupted == 0, !Task.isCancelled else { throw Fault("cancelled") }
+    if let deadline = c.deadlineMs, Int64(Date().timeIntervalSince1970 * 1000) >= deadline {
+        throw Fault("expired_observation")
+    }
+    let flags: CGEventFlags = [.maskCommand,.maskAlternate,.maskControl,.maskShift,.maskSecondaryFn]
+    guard AXIsProcessTrusted(), CGPreflightScreenCaptureAccess(), CGPreflightPostEventAccess(),
+          CGPreflightListenEventAccess(), !IsSecureEventInputEnabled(),
+          NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+          !CGEventSource.buttonState(.combinedSessionState,button:.left),
+          !CGEventSource.buttonState(.combinedSessionState,button:.right),
+          CGEventSource.flagsState(.combinedSessionState).intersection(flags).isEmpty
+          else { throw Fault("input_takeover_or_revoked") }
 }
 
 func digest(_ object: Object) throws -> String {
@@ -72,6 +90,11 @@ private func checkedMetadata(_ item: AXUIElement, _ pid: pid_t) throws -> (Strin
     }
     guard let role = try read("AXRole") as? String,
           role.range(of:"^AX[A-Za-z]{1,64}$",options:.regularExpression) != nil else { throw Fault("ax_tree_unavailable") }
+    guard !["AXSheet","AXDialog","AXAlert"].contains(role) else { throw Fault("manual_dialog") }
+    if role == "AXWindow" {
+        guard try read("AXSubrole") as? String == "AXStandardWindow",
+              try read("AXModal") as? Bool != true else { throw Fault("manual_dialog") }
+    }
     if let protected = try read("AXProtectedContent"), protected as? Bool != false { throw Fault("sensitive_control") }
     var labels = [String]()
     for key in ["AXSubrole","AXIdentifier","AXTitle","AXDescription","AXHelp","AXPlaceholderValue"] {
@@ -192,18 +215,6 @@ private func focus(_ pid: pid_t, scoped: Bool, expected: CGWindowID?) throws -> 
             "typingAllowed":!sensitive && editable && attribute(control,"AXEnabled") as? Bool == true]
 }
 
-private func verifyPoint(_ p: CGPoint, _ pid: pid_t) throws {
-    var hit: AXUIElement?
-    let root = AXUIElementCreateSystemWide()
-    guard AXUIElementCopyElementAtPosition(root,Float(p.x),Float(p.y),&hit) == .success,
-          let hit, let owner = element(hit,"AXWindow"),
-          let window = element(AXUIElementCreateApplication(pid),"AXFocusedWindow"),
-          CFEqual(owner,window), let role = attribute(hit,"AXRole") as? String,
-          !(role == "AXTextField" && attribute(hit,"AXSubrole") == nil),
-          attribute(hit,"AXSubrole") as? String != "AXSecureTextField"
-          else { throw Fault("pointer_target_uncertain") }
-}
-
 func environment(observe: Bool = true, scope: String? = nil, expected: CGWindowID? = nil) throws -> Object {
     let s = CGSessionCopyCurrentDictionary() as? Object
     guard s?[kCGSessionOnConsoleKey as String] as? Bool == true,
@@ -212,6 +223,10 @@ func environment(observe: Bool = true, scope: String? = nil, expected: CGWindowI
           let app = NSWorkspace.shared.frontmostApplication,
           app.bundleIdentifier != "com.apple.loginwindow",
           let pointer = CGEvent(source:nil)?.location else { throw Fault("inactive_or_locked") }
+    guard !["com.apple.SecurityAgent","com.apple.systempreferences","com.apple.AuthorizationHost",
+            "com.apple.keychainaccess","com.apple.Passwords","com.apple.Terminal",
+            "com.googlecode.iterm2","com.apple.ScriptEditor2"].contains(app.bundleIdentifier ?? "")
+        else { throw Fault("manual_application") }
     if let scope, app.bundleIdentifier != scope { throw Fault("wrong_application") }
     if observe && scope != nil && !CGPreflightScreenCaptureAccess() { throw Fault("screen_recording_required") }
     var ids = [CGDirectDisplayID](repeating:0,count:32)
@@ -292,82 +307,22 @@ func point(_ x:Int?, _ y:Int?, _ displays:[Object]) throws -> CGPoint {
     throw Fault("outside_displays")
 }
 
-func act(_ c:Command, _ displays:[Object]) throws {
-    func currentEnvironment() throws -> Object {
-        guard let context = c.context, context.hasPrefix("window-") else { return try environment() }
-        let fields = context.split(separator:"-",maxSplits:3)
-        guard fields.count == 4, let pid = pid_t(fields[1]), let window = CGWindowID(fields[2]),
-              let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier == pid,
-              let bundle = app.bundleIdentifier else { throw Fault("permissions_or_context_changed") }
-        return try environment(scope:bundle,expected:window)
-    }
-    guard CGPreflightPostEventAccess() else { throw Fault("post_event_required") }
-    guard CGPreflightListenEventAccess() else { throw Fault("input_monitoring_required") }
-    let current = try currentEnvironment()
-    func matches(_ env: Object) throws -> Bool {
-        if c.context?.hasPrefix("window-") == true {
-            guard ["text","key"].contains(c.op), let app = env["app"] as? String else { return false }
-            return try ScopedWindow(env,app).context == c.context
-        }
-        return try digest(env) == c.context
-    }
-    guard AXIsProcessTrusted(), CGPreflightScreenCaptureAccess(),
-          let state = current["focusState"] as? Object, state["inputAllowed"] as? Bool == true,
-          let pid = current["pid"] as? pid_t, try matches(current) else { throw Fault("permissions_or_context_changed") }
-    func mouse(_ type:CGEventType,_ p:CGPoint) throws -> CGEvent {
-        guard let e = CGEvent(mouseEventSource:nil,mouseType:type,mouseCursorPosition:p,mouseButton:.left)
-            else { throw Fault("mouse_failed") }
-        return e
-    }
-    switch c.op {
-    case "key","text":
-        guard state["typingAllowed"] as? Bool == true else { throw Fault("unsafe_text_target") }
-        var code = 0
-        if c.op == "key" {
-            guard let k = c.code, (123...126).contains(k)
-                else { throw Fault("invalid_key") }
-            code = k
-        }
-        guard let down = CGEvent(keyboardEventSource:nil,virtualKey:CGKeyCode(code),keyDown:true),
-              let up = CGEvent(keyboardEventSource:nil,virtualKey:CGKeyCode(code),keyDown:false)
-            else { throw Fault("keyboard_failed") }
-        if c.op == "text" {
-            guard let text = c.text, (1...20).contains(text.utf16.count),
-                  text.rangeOfCharacter(from:.controlCharacters) == nil else {throw Fault("invalid_text")}
-            let chars = Array(text.utf16)
-            for e in [down,up] { e.keyboardSetUnicodeString(stringLength:chars.count,unicodeString:chars) }
-        }
-        let modifiers: CGEventFlags = [.maskControl,.maskAlternate,.maskCommand,.maskShift,.maskSecondaryFn]
-        guard try matches(currentEnvironment()), !IsSecureEventInputEnabled(), CGPreflightPostEventAccess(), CGPreflightListenEventAccess(),
-              CGEventSource.flagsState(.combinedSessionState).intersection(modifiers).isEmpty
-            else { throw Fault("focus_or_modifiers_changed") }
-        down.flags = []
-        up.flags = []
-        down.postToPid(pid)
-        up.postToPid(pid)
-    case "click","drag","move","scroll":
-        let p = try point(c.x,c.y,displays)
-        let end = c.op == "drag" ? try point(c.toX,c.toY,displays) : p
-        var events = [try mouse(.mouseMoved,p)]
-        if c.op == "scroll" {
-            guard let dy = c.dy, (-50...50).contains(dy), dy != 0,
-                  let wheel = CGEvent(scrollWheelEvent2Source:nil,units:.line,wheelCount:1,
-                                      wheel1:Int32(dy),wheel2:0,wheel3:0) else { throw Fault("invalid_scroll") }
-            events.append(wheel)
-        } else if c.op != "move" {
-            events.append(try mouse(.leftMouseDown,p))
-            if c.op == "drag" { events.append(try mouse(.leftMouseDragged,end)) }
-            events.append(try mouse(.leftMouseUp,end))
-        }
-        try verifyPoint(p,pid)
-        if end != p { try verifyPoint(end,pid) }
-        guard CGPreflightPostEventAccess(), CGPreflightListenEventAccess(), try digest(environment()) == c.context else { throw Fault("focus_changed") }
-        for event in events { event.postToPid(pid) }
-    default: throw Fault("unknown_action")
-    }
+private func act(_ c:Command) throws -> Object {
+    guard let context = c.context, context.hasPrefix("window-"), ["text","key"].contains(c.op)
+        else { throw Fault("scoped_observation_required") }
+    let fields = context.split(separator:"-",maxSplits:3)
+    guard fields.count == 4, let pid = pid_t(fields[1]), let window = CGWindowID(fields[2]),
+          let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier == pid,
+          let bundle = app.bundleIdentifier, c.modifiers == nil, (c.text?.utf16.count ?? 0) <= 20
+        else { throw Fault("permissions_or_context_changed") }
+    var request = c
+    request.scope = bundle
+    request.windowID = window
+    request.op = c.op == "text" ? "ax_type_text" : "ax_key"
+    return try accessibility(request, windowContext:true)
 }
 
-private func accessibility(_ c:Command) throws -> Object {
+private func accessibility(_ c:Command, windowContext: Bool = false) throws -> Object {
     let permissions: Object = ["accessibility":AXIsProcessTrusted(),
         "screenRecording":CGPreflightScreenCaptureAccess(),
         "inputMonitoring":CGPreflightListenEventAccess(),"postEvent":CGPreflightPostEventAccess(),
@@ -434,8 +389,11 @@ private func accessibility(_ c:Command) throws -> Object {
                 "root_generation":generation,"focus_fingerprint":signature,"tree_hash":state["tree_hash"] as! String]
     }
     let op = String(c.op.dropFirst(3))
-    guard signature == c.context,actions.contains(op) else { throw Fault("stale_or_unsupported") }
+    guard (windowContext ? target.context : signature) == c.context,actions.contains(op) else { throw Fault("stale_or_unsupported") }
+    let selection = state["selection"] as? [Int] ?? []
+    var expected: String?
     var result: AXError = .failure
+    try ready(c,target.pid)
     switch op {
     case "focus","select":
         let attr = op == "focus" ? "AXFocused":"AXSelected"
@@ -444,9 +402,26 @@ private func accessibility(_ c:Command) throws -> Object {
         guard let text = c.text, !text.isEmpty, text.utf8.count<=4096,
               text.rangeOfCharacter(from:.controlCharacters) == nil else { throw Fault("invalid_text") }
         if op == "set_value" {
+            expected = text
             result = AXUIElementSetAttributeValue(node,kAXValueAttribute as CFString,text as CFString)
+            break
+        }
+        guard selection.count == 2, selection[0] >= 0, selection[0] <= raw.utf16.count,
+              selection[1] >= 0, selection[1] <= raw.utf16.count - selection[0],
+              let span = Range(NSRange(location:selection[0],length:selection[1]),in:raw)
+            else { throw Fault("selection_unavailable") }
+        expected = raw.replacingCharacters(in:span,with:text)
+        guard let expected, expected.utf8.count <= 8192 else { throw Fault("oversize_editor") }
+        var writable = DarwinBoolean(false)
+        let availability = AXUIElementIsAttributeSettable(node,kAXSelectedTextAttribute as CFString,&writable)
+        guard availability == .success || availability == .attributeUnsupported
+            else { throw Fault("selection_unavailable") }
+        if availability == .success && writable.boolValue {
+            try ready(c,target.pid)
+            result = AXUIElementSetAttributeValue(node,kAXSelectedTextAttribute as CFString,text as CFString)
         } else {
             var chunk = [UniChar]()
+            var inserted = ""
             func flush() throws {
                 guard !chunk.isEmpty else { return }
                 guard let down = CGEvent(keyboardEventSource:nil,virtualKey:0,keyDown:true),
@@ -465,12 +440,21 @@ private func accessibility(_ c:Command) throws -> Object {
                       freshLabels == labels, attribute(node,"AXRole") as? String == role,
                       (live["focusState"] as? Object)?["typingAllowed"] as? Bool == true
                       else { throw Fault("unsafe_text_target") }
+                let partial = inserted.isEmpty ? raw : raw.replacingCharacters(in:span,with:inserted)
+                let caret = inserted.isEmpty ? selection : [selection[0]+inserted.utf16.count,0]
+                guard (live["focusState"] as? Object)?["selection"] as? [Int] == caret,
+                      attribute(node,"AXValue") as? String == partial,
+                      !inserted.isEmpty || checked.context == target.context
+                    else { throw Fault("focus_changed") }
+                try ready(c,target.pid)
                 for e in [down,up] {
                     e.flags = []
                     e.keyboardSetUnicodeString(stringLength:chunk.count,unicodeString:chunk)
                     e.postToPid(target.pid)
                 }
+                inserted += String(decoding:chunk,as:UTF16.self)
                 chunk.removeAll()
+                if inserted != expected { Thread.sleep(forTimeInterval:0.05) }
             }
             for scalar in text.unicodeScalars {
                 if chunk.count + scalar.utf16.count > 20 { try flush() }
@@ -518,6 +502,7 @@ private func accessibility(_ c:Command) throws -> Object {
               !CGEventSource.buttonState(.combinedSessionState,button:.left),
               CGEventSource.flagsState(.combinedSessionState).intersection([.maskControl,.maskAlternate,.maskCommand,.maskShift,.maskSecondaryFn]).isEmpty
               else { throw Fault("pointer_context_changed") }
+        try ready(c,target.pid)
         for event in events { event.flags = []; event.postToPid(target.pid) }
         result = .success
     case "key":
@@ -534,6 +519,9 @@ private func accessibility(_ c:Command) throws -> Object {
             }
         }
         guard CGEventSource.flagsState(.combinedSessionState).intersection([.maskControl,.maskAlternate,.maskCommand,.maskShift,.maskSecondaryFn]).isEmpty else { throw Fault("physical_modifiers") }
+        guard try ScopedWindow(environment(scope:bundle,expected:target.id),bundle).context == target.context
+            else { throw Fault("focus_changed") }
+        try ready(c,target.pid)
         down.flags = flags
         up.flags = flags
         down.postToPid(target.pid)
@@ -542,7 +530,42 @@ private func accessibility(_ c:Command) throws -> Object {
     default: throw Fault("unsupported")
     }
     guard result == .success else { throw Fault("effect_uncertain") }
-    return ["ok":true,"verification":"fresh_observation_required"]
+    Thread.sleep(forTimeInterval:0.18)
+    var read = c
+    read.op = "ax_snapshot"
+    read.windowID = target.id
+    guard interrupted == 0,
+          let refreshed = try? accessibility(read),
+          refreshed["root_generation"] as? String == generation,
+          let fresh = (refreshed["nodes"] as? [Object])?.first,
+          let current = element(app,"AXFocusedUIElement"), CFEqual(current,node),
+          let after = fresh["selection"] as? [Int],
+          let visibleAfter = fresh["visible_range"] as? [Int],
+          let fingerprint = refreshed["focus_fingerprint"] as? String
+        else { throw Fault("effect_uncertain") }
+    let unchanged = fresh["value_hash"] as? String == record["value_hash"] as? String
+    let verified: Bool
+    switch op {
+    case "type_text","set_value":
+        guard let expected else { throw Fault("effect_uncertain") }
+        verified = fresh["value_hash"] as? String == (try digest(["value":expected]))
+    case "key":
+        verified = unchanged && selection.count == 2 && after.count == 2 && after != selection &&
+            ((c.modifiers ?? []).contains("shift") || after[1] == 0)
+    case "drag","click":
+        verified = unchanged && after.count == 2 && selection != after &&
+            (op == "drag" ? after[1] > 0 : after[1] == 0)
+    case "scroll":
+        verified = unchanged && visible.count == 2 && visibleAfter.count == 2 && visibleAfter[0] != visible[0]
+    case "move":
+        verified = CGEvent(source:nil)?.location == CGPoint(x:c.x ?? 0,y:c.y ?? 0)
+    case "focus": verified = attribute(node,"AXFocused") as? Bool == true
+    case "select": verified = attribute(node,"AXSelected") as? Bool == true
+    default: verified = false
+    }
+    guard verified else { throw Fault("effect_uncertain") }
+    return ["ok":true,"verification":"observed","before":signature,"after":fingerprint,
+            "root_generation":generation,"app":bundle,"window":target.id]
 }
 
 @main struct Desktop {
@@ -576,8 +599,7 @@ private func accessibility(_ c:Command) throws -> Object {
         if !["observe","health"].contains(c.op) {
             guard c.capture != true else { throw Fault("use_separate_observe") }
             guard c.context != nil else { throw Fault("observation_required") }
-            try act(c,try environment(observe:false)["displays"] as! [Object])
-            try await Task.sleep(for:.milliseconds(180))
+            return try act(c)
         }
         var result = try environment(observe:c.op != "health")
         let context = try digest(result)
@@ -587,6 +609,8 @@ private func accessibility(_ c:Command) throws -> Object {
         return result
     }
     static func main() async {
+        signal(SIGTERM) { _ in interrupted = 1 }
+        signal(SIGINT) { _ in interrupted = 1 }
         do { print(String(decoding:try JSONSerialization.data(withJSONObject:try await run()),as:UTF8.self)) }
         catch { print("{\"ok\":false,\"error\":\"\((error as? Fault)?.reason ?? (error as? WindowCaptureError)?.rawValue ?? "invalid_or_unavailable")\"}") }
     }

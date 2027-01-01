@@ -66,11 +66,38 @@ $b=$c.BoundingRectangle
                 root_generation=digest([env["window"],env["pid"]]),focus_fingerprint=fingerprint)
 
 
-def native(op, args):
-    cmd = dict(args,op="ax_"+op)
-    result = subprocess.run([MAC],input=json.dumps(cmd).encode(),timeout=8,capture_output=True,
-                            check=True,env={"PATH":"/usr/bin:/bin","HOME":os.environ["HOME"]})
-    return json.loads(result.stdout)
+def native(op, args, cancel=None):
+    packet = json.dumps(dict(args,op="ax_"+op)).encode()
+    end = time.monotonic()+8
+    check(not cancel or not cancel.is_set(),"cancelled")
+    with subprocess.Popen([MAC],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
+                          env={"PATH":"/usr/bin:/bin","HOME":os.environ["HOME"]}) as child:
+        try:
+            while time.monotonic()<end:
+                check(not cancel or not cancel.is_set(),"cancelled")
+                try:
+                    output,_ = child.communicate(packet,timeout=.05)
+                    check(child.returncode==0 and len(output)<=1048576,"invalid_native_response")
+                    check(not cancel or not cancel.is_set(),"cancelled")
+                    return json.loads(output)
+                except subprocess.TimeoutExpired:
+                    packet = None
+            raise TimeoutError
+        finally:
+            if child.poll() is None:
+                child.terminate()
+                try:
+                    child.communicate(timeout=3)
+                except subprocess.TimeoutExpired:
+                    child.kill()
+                    child.communicate()
+
+
+def find_controls(tree, query):
+    check(type(query) is dict and query and query.keys() <= {"role","title"} and
+          all(type(v) is str and v.isprintable() and 0<len(v)<=128 and v!="[redacted]"
+              for v in query.values()),"invalid_query")
+    return [item["element_id"] for item in tree if all(item.get(k)==v for k,v in query.items())]
 
 
 class Accessibility:
@@ -84,9 +111,9 @@ class Accessibility:
         with self.lock:
             self.saved = None
 
-    def snapshot(self, scope, window=None):
+    def snapshot(self, scope, window=None, cancel=None):
         if self.system=="Darwin":
-            return native("snapshot",dict(scope=scope,windowID=window))
+            return native("snapshot",dict(scope=scope,windowID=window),cancel)
         env = state()
         check(env["app"]==scope,"wrong_application")
         return read_node(self.system,env)
@@ -108,6 +135,14 @@ class Accessibility:
 
     def perform(self,op,args,cancel):
         started = time.monotonic()
+        if op=="find":
+            check(self.system=="Darwin" and type(args) is dict and "query" in args,"invalid_query")
+            query = args["query"]
+            find_controls([],query)
+            result = self.perform("snapshot",{k:v for k,v in args.items() if k!="query"},cancel)
+            if result.get("ok"):
+                result["matches"] = find_controls(result.get("tree",[]),query)
+            return result
         previous = self.saved
         self.invalidate()
         check(not cancel.is_set(),"cancelled")
@@ -139,13 +174,13 @@ class Accessibility:
         check(isinstance(scope,str) and scope in allowed,"scope_denied")
         if op=="snapshot" and args.get("capture"):
             check(self.system=="Darwin","capture_unavailable")
-            data = native("snapshot",dict(scope=scope,capture=True,stream=args.get("stream",False),windowID=args.get("windowID")))
+            data = native("snapshot",dict(scope=scope,capture=True,stream=args.get("stream",False),windowID=args.get("windowID")),cancel)
             if data.get("ok"):
                 check(re.fullmatch("[a-fA-F0-9]{64}",data.get("screenshot_hash","")),"capture_unavailable")
                 from live import ui_text
                 data["ocr"]=ui_text(data["ocr"],4096)
         else:
-            data = self.snapshot(scope,previous[10] if mutation else None)
+            data = self.snapshot(scope,previous[10] if mutation else None,cancel)
         if not data.get("ok"):
             return data
         data = deepcopy(data)
@@ -198,5 +233,7 @@ class Accessibility:
         if op=="scroll":
             check(type(args["dy"]) is int and abs(args["dy"])==1,"invalid_scroll")
         check(not cancel.is_set(),"cancelled")
-        check(time.monotonic()<previous[8],"expired_observation")
-        return native(op,dict(command,scope=scope,context=previous[2],windowID=previous[10]))
+        remaining = int((previous[8]-time.monotonic())*1000)
+        check(remaining>0,"expired_observation")
+        command["deadlineMs"] = time.time_ns()//1000000 + remaining
+        return native(op,dict(command,scope=scope,context=previous[2],windowID=previous[10]),cancel)

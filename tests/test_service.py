@@ -203,3 +203,16 @@ class ServiceTests(unittest.TestCase):
                 for thread in workers:
                     thread.join(5)
             self.assertFalse(any(t.is_alive() for t in workers),"D5 daemon shutdown must release listener")
+
+    def test_stop_revokes_pending(self):
+        sid = self.start("desktop")
+        session = self.target.sessions[sid]
+        session["state"] = uid()
+        body = self.body(sid,state_id=session["state"],node_id="focused")
+        path = "/accessibility/press"
+        pending = self.target.call("operator",path,body)
+        self.assertEqual(pending["status"],"approval","Expected pending approval")
+        self.target.call("operator","/session/stop",dict(session_id=sid))
+        with self.assertRaises(ValueError,msg="Stop must revoke approval"):
+            self.target.call("operator",path,dict(body,nonce=pending["nonce"]),True)
+        self.assertIsNone(session["state"],"Stop retained stale target")

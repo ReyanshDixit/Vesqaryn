@@ -53,7 +53,11 @@ def local(step, cfg, cancel, db):
                 raise TimeoutError
             finally:
                 if proc.poll() is None:
-                    proc.kill()
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=3)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
     return extensions.execute(kind,{k:v for k,v in args.items() if k!="op" or kind!="terminal"},cfg,cancel)
 
 
