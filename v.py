@@ -26,6 +26,7 @@ def settings():
     cfg["cdp"] = os.getenv("VESQ_CDP",cfg.get("cdp",""))
     for k in ("workers","tokens","steps","seconds"):
         require(type(cfg[k]) is int and cfg[k]>0,"invalid budget")
+    require(cfg['workers'] <= 32,'worker cap exceeded')
     return cfg
 
 
@@ -129,7 +130,18 @@ def cli():
         elif a.value.startswith("@"):
             plan = json.loads(Path(a.value[1:]).read_text())
         else:
+            from model_router import resolve, _endpoint
+            from live import clean
+            require(clean(a.value)==a.value,"remove sensitive content from goal")
+            _, profile = resolve(cfg,"planner")
+            if "key_env" in profile:
+                require(os.environ.get(profile["key_env"],"").strip(),"provider key missing or invalid")
+            if _endpoint(profile["base"]).hostname not in ("127.0.0.1","localhost","::1") or profile.get("microusd_per_token"):
+                require(sys.stdin.isatty() and pilot.consent(
+                    f"Send goal to {profile['base']} ({profile['model']})? Credits may apply.","send"),"remote inference not authorized")
             plan = propose(a.value,cfg)
+            proposal = json.dumps(plan,ensure_ascii=False)
+            require(clean(proposal)==proposal,"sensitive proposal")
         t = j.create(plan,a.value) if cmd!="replan" else j.control(
             a.task,cmd,(plan,a.value,prior["revision"]))
         if cmd=="execute":

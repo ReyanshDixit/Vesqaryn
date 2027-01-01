@@ -1,6 +1,7 @@
 """Interactive one-step planner. Live observations are never authority."""
 from concurrent.futures import ThreadPoolExecutor, wait
 import json
+from runtime_limits import bounded
 import sys
 import threading
 import time
@@ -156,6 +157,7 @@ def verify(j,key,after,finished):
         return t["state"]
 
 
+@bounded
 def run(a,j,cfg):
     from live import checked, clean, model_evidence
     require(sys.stdin.isatty() and sys.stdout.isatty(),"interactive terminal required")
@@ -175,6 +177,7 @@ def run(a,j,cfg):
     end = time.monotonic()+cfg["seconds"]
     history = []
     last = None
+    rejected = False
     try:
         for _ in range(cfg["steps"]):
             require(time.monotonic()<end,"session deadline")
@@ -194,6 +197,8 @@ def run(a,j,cfg):
                 return dict(id=key,state="completed")
             target = model_evidence(source) if a.tab or a.app else source
             context = dict(target=target,prior=history[-8:],scope="browser" if a.tab else "desktop" if a.app else "desktop or launch")
+            if not a.tab and not a.app:
+                context["launch_aliases"] = sorted(cfg.get("apps",{}))
             require(bool(image)==a.screen,"image consent mismatch")
             show(outbound=context,provider=p["base"],model=p["model"],goal=a.goal)
             prompt = "Send shown data and UNREDACTED selected window PNG?" if image else "Send shown text only?"
@@ -205,9 +210,16 @@ def run(a,j,cfg):
             plan = propose(a.goal,cfg,observation=context,image=image)
             del image
             current(j,key)
-            s = bind(plan,target,cfg,a.tab)
-            if a.app and s["kind"]!="ask":
-                checked(plan,source,cfg)
+            try:
+                s = bind(plan,target,cfg,a.tab)
+                if a.app and s["kind"]!="ask":
+                    checked(plan,source,cfg)
+            except ValueError:
+                if rejected or not consent("Proposal failed target validation. Observe again for a new proposal?","replan"):
+                    raise
+                rejected = True
+                history.append(dict(rejected="Target validation failed. Use current evidence or ask for clarification."))
+                continue
             encoded = json.dumps(s,ensure_ascii=False)
             require(clean(encoded)==encoded,"sensitive proposal")
             if s["kind"]=="ask":

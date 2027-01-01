@@ -16,9 +16,25 @@ import AVFoundation
         let reading = meter.snapshot()
         precondition(reading.buffers == 2 && reading.frames == 2048 && reading.audible &&
                      abs(reading.rms - sqrt(0.125)) < 0.000001,"RMS or sample count mismatch")
+        precondition(!reading.hasVoice, "One short sound must not enable a draft")
+        precondition(meter.append(block) && meter.snapshot().supportsFinal(confidence:0.8),
+                     "Sustained PCM should permit a confident final")
+        precondition(!meter.snapshot().supportsFinal(confidence:0.1) &&
+                     !meter.snapshot().supportsFinal(confidence:.nan), "Uncertain finals must be discarded")
+        for i in 0..<1024 { samples[i] = 0 }
+        for _ in 0..<18 { precondition(meter.append(block), "Silence must advance the clock") }
+        precondition(!meter.snapshot().shouldFinalize, "Do not cut off brief pauses")
+        precondition(meter.append(block) && meter.snapshot().shouldFinalize, "Silence must finalize speech")
         samples[0] = .nan
         precondition(!meter.append(block) && !meter.snapshot().audible,"Invalid PCM must fail closed")
         print("PCM meter checks passed (synthetic samples only, no transcription)")
+        var push = SpeechGate()
+        precondition(push.accept("open editor",final:false,wake:false) == nil, "Partial goals cannot run")
+        precondition(push.accept("approve",final:true,wake:false)?.0 == "instruct", "Voice cannot approve")
+        precondition(push.accept("correct open editor",final:true,wake:false)?.1 == "open editor",
+                     "Push-to-talk corrections must preserve the replacement draft")
+        precondition(push.accept("stop",final:false,wake:false)?.0 == "stop", "Stop must interrupt immediately")
+        precondition(push.accept("open editor",final:true,wake:false) == nil, "Stopped goals cannot resume")
         var gate = SpeechGate()
         for unrelated in ["", "Stop", "I said hey pilot stop", "Hey Pilots correct", "Hey Pilot"] {
             precondition(gate.accept(unrelated, final: true) == nil)

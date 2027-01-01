@@ -1,6 +1,7 @@
 """Vesqaryn Live. Private stdin/stdout protocol, one task and one pending choice."""
 from copy import deepcopy
 import json
+from runtime_limits import bounded
 import os
 import queue
 import re
@@ -199,7 +200,15 @@ class Turn:
         validate([step], self.cfg, scoped=True)
         with self.j.exclusive():
             self.guard()
-            raw = dispatch(step, self.cfg, self.cancel, None)
+            for attempt in range(3):
+                self.guard()
+                try:
+                    raw = dispatch(step, self.cfg, self.cancel, None)
+                    break
+                except TimeoutError:
+                    if kind != "browser" or not refocus or attempt == 2:
+                        raise
+                    self.guard(.2 * 2**attempt)
         self.guard()
         src = view(raw, kind, scope)
         if kind == "desktop":
@@ -207,6 +216,7 @@ class Turn:
             self.window = src["windowID"]
         return src
 
+    @bounded
     def run(self, goal, kind, scope, local):
         j = self.j
         require(self.cfg.get("disposable_target") is True, "Enable disposable_target in config first")

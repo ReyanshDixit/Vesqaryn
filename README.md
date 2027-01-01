@@ -1,6 +1,6 @@
 # Vesqaryn
 
-[Open Vesqaryn Live on Intel macOS](docs/live.md) · Opt-in speech, focused-window OCR, dedicated browser tabs and one approval per action.
+[Build and open Vesqaryn Live on macOS](docs/live.md) · Opt-in speech, focused-window OCR, dedicated browser tabs and one approval per action.
 
 A local-first computer agent targeting macOS, Linux and Windows. Launch a configured app, inspect a browser tab or review a model's next desktop action. Run explicit plans offline or select your own OpenAI-compatible model.
 

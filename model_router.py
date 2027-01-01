@@ -48,6 +48,9 @@ def resolve(cfg, role):
             and isinstance(models.get(alias), dict), "unknown model alias")
     p = models[alias]
     url = _endpoint(p.get("base"))
+    if "allowed_endpoints" in cfg:
+        endpoints = cfg["allowed_endpoints"]
+        require(type(endpoints) is list and p["base"] in endpoints,"endpoint not allowlisted")
     local = url.hostname in ("127.0.0.1", "::1", "localhost")
     require(url.scheme == "https" or (local and url.scheme == "http"), "unsafe endpoint")
     require(local or p.get("allow_remote") is True, "remote provider disabled")
@@ -77,7 +80,9 @@ def routing(cfg):
             output[role] = dict(alias=alias, model=p["model"], host=url.hostname,
                                 port=url.port or (443 if url.scheme=="https" else 80),
                                 key_present=bool(os.getenv(key,"").strip()) if key else None,
-                                vision=p.get("vision") is True)
+                                vision=p.get("vision") is True,native_tools=p.get("native_tools") is True,
+                                context_window=p.get("context_window"),microusd_per_token=p.get("microusd_per_token"),
+                                requests_per_minute=cfg.get("requests_per_minute",30))
         except ValueError as error:
             output[role] = {"error": str(error)}
     return output
@@ -107,7 +112,13 @@ def completion(cfg, make_payload, *, role="planner"):
         require(token and token.isascii() and token.isprintable(), "provider key missing or invalid")
         headers["Authorization"] = "Bearer " + token
     payload = make_payload(p)
-    conn = client(u.hostname,u.port,timeout=cfg["seconds"])
+    from runtime_limits import gate
+    with gate(cfg,p,payload) as budget:
+        return _send(client,u,budget.remaining(),payload,headers,p)
+
+
+def _send(client,u,timeout,payload,headers,p):
+    conn = client(u.hostname,u.port,timeout=timeout)
     try:
         conn.request("POST",u.path.rstrip("/")+"/chat/completions",json.dumps(payload),headers)
         response = conn.getresponse()

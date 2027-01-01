@@ -4,6 +4,6 @@
 <key>CFBundleIdentifier</key><string>dev.vesqaryn.voice</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleName</key><string>Vesqaryn</string>
-<key>NSMicrophoneUsageDescription</key><string>Listen for instructions while the listening indicator is on.</string>
-<key>NSSpeechRecognitionUsageDescription</key><string>Transcribe your instructions using on-device recognition only.</string>
+<key>NSMicrophoneUsageDescription</key><string>Capture speech only when you hold Talk or enable a timed Hey Pilot session. Type instead to keep the microphone off.</string>
+<key>NSSpeechRecognitionUsageDescription</key><string>Transcribe commands on this Mac for review and interruption. Voice cannot approve actions.</string>
 </dict></plist>
