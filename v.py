@@ -137,8 +137,9 @@ def cli():
             if "key_env" in profile:
                 require(os.environ.get(profile["key_env"],"").strip(),"provider key missing or invalid")
             if _endpoint(profile["base"]).hostname not in ("127.0.0.1","localhost","::1") or profile.get("microusd_per_token"):
+                aliases = [] if "launch" in cfg.get("deny",[]) else sorted(cfg.get("apps",{}))
                 require(sys.stdin.isatty() and pilot.consent(
-                    f"Send goal to {profile['base']} ({profile['model']})? Credits may apply.","send"),"remote inference not authorized")
+                    f"Send goal and launch aliases {json.dumps(aliases)} to {profile['base']} ({profile['model']})? Credits may apply.","send"),"remote inference not authorized")
             plan = propose(a.value,cfg)
             proposal = json.dumps(plan,ensure_ascii=False)
             require(clean(proposal)==proposal,"sensitive proposal")

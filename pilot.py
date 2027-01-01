@@ -209,7 +209,7 @@ def run(a,j,cfg):
                 return dict(id=key,state="completed")
             target = model_evidence(source) if a.tab or a.app else source
             context = dict(target=target,prior=history[-8:],scope="browser" if a.tab else "desktop" if a.app else "desktop or launch")
-            if not a.tab and not a.app:
+            if not a.tab and not a.app and "launch" not in cfg.get("deny",[]):
                 context["launch_aliases"] = sorted(cfg.get("apps",{}))
             require(bool(image)==a.screen,"image consent mismatch")
             show(outbound=context,provider=p["base"],model=p["model"],goal=a.goal)

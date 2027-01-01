@@ -315,12 +315,14 @@ def propose(goal, cfg, *, observation=None, image=None):
     key = request_key.get()
     if key is None:
         key = os.getenv(profile["key_env"],"").strip() if "key_env" in profile else ""
-    require(not key or key not in json.dumps([goal,observation],ensure_ascii=False),"credential in prompt")
+    encoded = json.dumps(key,ensure_ascii=False)[1:-1] if key else ""
+    aliases = sorted(cfg.get("apps",{})) if "launch" in model_operations(cfg,(observation or {}).get("scope")) else []
+    require(not encoded or encoded not in json.dumps([goal,observation,aliases],ensure_ascii=False),"credential in prompt")
     raw = _completion(cfg,lambda p:_payload(goal,cfg,p,observation,image),role=role)
     from agent_decode import restricted_decode
     steps = restricted_decode(raw,cfg,native_tools=profile.get("native_tools") is True,
                               scope=(observation or {}).get("scope"))
     if observation is not None or image is not None:
         require(len(steps)==1,"expected one action per observation")
-    require(not key or key not in json.dumps(steps,ensure_ascii=False),"credential in proposal")
+    require(not encoded or encoded not in json.dumps(steps,ensure_ascii=False),"credential in proposal")
     return steps

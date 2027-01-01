@@ -101,3 +101,22 @@ class Limits(unittest.TestCase):
             with self.assertRaises(TimeoutError):
                 turn.observe("browser","tab",False)
             self.assertEqual(dispatch.call_count,1,"post-action uncertainty must not trigger retry")
+
+    def test_custom_credential_never_sent_as_content(self):
+        from model_router import request_key
+        from planner import propose
+        marker = 'fixture"with\\escape'
+        token = request_key.set(marker)
+        try:
+            with patch("planner._completion") as transport:
+                with self.assertRaisesRegex(ValueError,"credential in prompt"):
+                    propose("read " + marker,self.cfg)
+                transport.assert_not_called()
+                action = dict(id="q",kind="ask",args=dict(op="question",text=marker),after=[])
+                content = json.dumps(dict(steps=[action]))
+                transport.return_value = json.dumps(dict(choices=[dict(message=dict(content=content))])).encode()
+                with self.assertRaisesRegex(ValueError,"credential in proposal"):
+                    propose("read",self.cfg)
+                transport.assert_called_once()
+        finally:
+            request_key.reset(token)
