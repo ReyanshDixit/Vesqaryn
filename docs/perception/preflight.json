@@ -1,0 +1,20 @@
+{
+  "error": "inactive_or_locked",
+  "missing": [
+    "accessibility",
+    "screenRecording",
+    "inputMonitoring",
+    "postEvent"
+  ],
+  "ok": false,
+  "trace_id": "771CC3F1-EE7A-4CA1-9F42-7D69233ECE62",
+  "permissions": {
+    "accessibility": false,
+    "speechRecognition": false,
+    "microphone": false,
+    "inputMonitoring": false,
+    "screenRecording": false,
+    "postEvent": false
+  },
+  "status": "blocked"
+}

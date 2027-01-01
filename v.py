@@ -26,6 +26,7 @@ def settings():
     cfg["cdp"] = os.getenv("VESQ_CDP",cfg.get("cdp",""))
     for k in ("workers","tokens","steps","seconds"):
         require(type(cfg[k]) is int and cfg[k]>0,"invalid budget")
+    require(cfg['workers'] <= 32,'worker cap exceeded')
     return cfg
 
 
@@ -36,7 +37,22 @@ def summary(t,cfg):
         out["requested"] = s
         if t["state"]=="approval":
             out["challenge"] = t["challenge"]
-            out["target"] = {k:cfg.get(k) for k in ("image","mcp","skills","cdp","apps")}
+            kind,args = s["kind"],s["args"]
+            target = {}
+            if kind=="skill":
+                skill = cfg["skills"][args["name"]]
+                kind,args = skill["kind"],skill["args"]
+                from mcp_transport import public_data
+                public_data(skill)
+                target["resolved"] = skill
+            if kind=="mcp":
+                server = cfg["mcp"][args["server"]]
+                from mcp_transport import preview
+                target["mcp"] = preview(server)
+                target["credential"] = bool(server.get("token_env"))
+            if kind in ("terminal","launch","browser","desktop"):
+                target.update({k:cfg.get(k) for k in ("image","cdp","apps")})
+            out["target"] = target
     return out
 
 
@@ -51,6 +67,9 @@ def cli():
     parser.add_argument("--json",action="store_true")
     parser.add_argument("--sandbox",help="named private task store")
     commands = parser.add_subparsers(dest="cmd",required=True)
+    import repo_review
+    repo_review.register(commands)
+    commands.add_parser("workspace-id",help="identify a private POSIX workspace without granting access").add_argument("directory")
     sandboxes.register(commands)
     commands.add_parser("recover",help="quarantine orphan operations without replay")
     commands.add_parser("routes",help="show effective model routing without sending requests")
@@ -78,7 +97,12 @@ def cli():
     read_only = cmd in ("status","result","inspect","list","logs","events")
     store = sandboxes.resolve(HOME,a.sandbox,inspect_only=read_only)
     j = Journal(store,cfg,lock_root=HOME)
-    if cmd=="sandbox":
+    if cmd=="repo":
+        out = repo_review.handle(a,cfg)
+    elif cmd=="workspace-id":
+        from workspace_io import identity
+        out = identity(a.directory)
+    elif cmd=="sandbox":
         out = sandboxes.handle(a,HOME,cfg)
     elif cmd=="recover":
         from orchestrator import recover
@@ -129,7 +153,19 @@ def cli():
         elif a.value.startswith("@"):
             plan = json.loads(Path(a.value[1:]).read_text())
         else:
+            from model_router import resolve, _endpoint
+            from live import clean
+            require(clean(a.value)==a.value,"remove sensitive content from goal")
+            _, profile = resolve(cfg,"planner")
+            if "key_env" in profile:
+                require(os.environ.get(profile["key_env"],"").strip(),"provider key missing or invalid")
+            if _endpoint(profile["base"]).hostname not in ("127.0.0.1","localhost","::1") or profile.get("microusd_per_token"):
+                aliases = [] if "launch" in cfg.get("deny",[]) else sorted(cfg.get("apps",{}))
+                require(sys.stdin.isatty() and pilot.consent(
+                    f"Send goal and launch aliases {json.dumps(aliases)} to {profile['base']} ({profile['model']})? Credits may apply.","send"),"remote inference not authorized")
             plan = propose(a.value,cfg)
+            proposal = json.dumps(plan,ensure_ascii=False)
+            require(clean(proposal)==proposal,"sensitive proposal")
         t = j.create(plan,a.value) if cmd!="replan" else j.control(
             a.task,cmd,(plan,a.value,prior["revision"]))
         if cmd=="execute":

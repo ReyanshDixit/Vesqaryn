@@ -4,11 +4,14 @@ import platform
 import re
 import subprocess
 import threading
+import time
+from copy import deepcopy
 from pathlib import Path
 
 from journal import digest, uid
 from platforms import state
 
+OBSERVATION_TTL = 30
 MAC = Path(__file__).resolve().parent / "native/desktop"
 SENSITIVE = re.compile(r"password|passcode|secret|secure|token|credit|credential|otp|card|login|verification|pin|nvapi-|sk-|bearer|submit|purchase|share|send|delete|publish|account",re.I)
 FIELDS = {"move":{"x","y"},"click":{"x","y"},"drag":{"x","y","toX","toY"},"press":set(),"focus":set(),"select":set(),"scroll":{"dy"},"key":{"code","modifiers"},
@@ -59,15 +62,42 @@ $b=$c.BoundingRectangle
     fingerprint = digest([env,node])
     node.pop("rid")
     node.update(actions=[],node_id="focused",value=None)
-    return dict(ok=True,nodes=[node],app=env["app"],window=env["window"],
+    return dict(ok=True,nodes=[node],pid=env["pid"],app=env["app"],window=env["window"],
                 root_generation=digest([env["window"],env["pid"]]),focus_fingerprint=fingerprint)
 
 
-def native(op, args):
-    cmd = dict(args,op="ax_"+op)
-    result = subprocess.run([MAC],input=json.dumps(cmd).encode(),timeout=8,capture_output=True,
-                            check=True,env={"PATH":"/usr/bin:/bin","HOME":os.environ["HOME"]})
-    return json.loads(result.stdout)
+def native(op, args, cancel=None):
+    packet = json.dumps(dict(args,op="ax_"+op)).encode()
+    end = time.monotonic()+8
+    check(not cancel or not cancel.is_set(),"cancelled")
+    with subprocess.Popen([MAC],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
+                          env={"PATH":"/usr/bin:/bin","HOME":os.environ["HOME"]}) as child:
+        try:
+            while time.monotonic()<end:
+                check(not cancel or not cancel.is_set(),"cancelled")
+                try:
+                    output,_ = child.communicate(packet,timeout=.05)
+                    check(child.returncode==0 and len(output)<=1048576,"invalid_native_response")
+                    check(not cancel or not cancel.is_set(),"cancelled")
+                    return json.loads(output)
+                except subprocess.TimeoutExpired:
+                    packet = None
+            raise TimeoutError
+        finally:
+            if child.poll() is None:
+                child.terminate()
+                try:
+                    child.communicate(timeout=3)
+                except subprocess.TimeoutExpired:
+                    child.kill()
+                    child.communicate()
+
+
+def find_controls(tree, query):
+    check(type(query) is dict and query and query.keys() <= {"role","title"} and
+          all(type(v) is str and v.isprintable() and 0<len(v)<=128 and v!="[redacted]"
+              for v in query.values()),"invalid_query")
+    return [item["element_id"] for item in tree if all(item.get(k)==v for k,v in query.items())]
 
 
 class Accessibility:
@@ -81,9 +111,9 @@ class Accessibility:
         with self.lock:
             self.saved = None
 
-    def snapshot(self, scope):
+    def snapshot(self, scope, window=None, cancel=None):
         if self.system=="Darwin":
-            return native("snapshot",dict(scope=scope))
+            return native("snapshot",dict(scope=scope,windowID=window),cancel)
         env = state()
         check(env["app"]==scope,"wrong_application")
         return read_node(self.system,env)
@@ -104,6 +134,15 @@ class Accessibility:
                 return dict(ok=False,error=reason)
 
     def perform(self,op,args,cancel):
+        started = time.monotonic()
+        if op=="find":
+            check(self.system=="Darwin" and type(args) is dict and "query" in args,"invalid_query")
+            query = args["query"]
+            find_controls([],query)
+            result = self.perform("snapshot",{k:v for k,v in args.items() if k!="query"},cancel)
+            if result.get("ok"):
+                result["matches"] = find_controls(result.get("tree",[]),query)
+            return result
         previous = self.saved
         self.invalidate()
         check(not cancel.is_set(),"cancelled")
@@ -122,6 +161,7 @@ class Accessibility:
         if mutation:
             check(self.cfg.get("disposable_target") is True,"disposable_required")
             check(previous and previous[0]==args.get("state_id"),"stale_state")
+            check(started < previous[8],"expired_observation")
             scope = previous[1]
         else:
             check(op in ("roots","windows","snapshot"),"unsupported_action")
@@ -134,28 +174,42 @@ class Accessibility:
         check(isinstance(scope,str) and scope in allowed,"scope_denied")
         if op=="snapshot" and args.get("capture"):
             check(self.system=="Darwin","capture_unavailable")
-            data = native("snapshot",dict(scope=scope,capture=True,stream=args.get("stream",False),windowID=args.get("windowID")))
+            data = native("snapshot",dict(scope=scope,capture=True,stream=args.get("stream",False),windowID=args.get("windowID")),cancel)
             if data.get("ok"):
                 check(re.fullmatch("[a-fA-F0-9]{64}",data.get("screenshot_hash","")),"capture_unavailable")
-                from live import clean
-                data["ocr"]=clean(data["ocr"])
+                from live import ui_text
+                data["ocr"]=ui_text(data["ocr"],4096)
         else:
-            data = self.snapshot(scope)
+            data = self.snapshot(scope,previous[10] if mutation else None,cancel)
         if not data.get("ok"):
             return data
+        data = deepcopy(data)
         node, = data["nodes"]
+        check(data.get("app",scope)==scope,"wrong_application")
+        from live import ui_text
+        tree = data.get("tree",[])
+        check(type(tree) is list and len(tree)<=256,"invalid_tree")
+        for item in tree:
+            item["title"] = ui_text(item.get("title",""),128)
+            item.pop("value",None)
+        node["value"] = None
         check(not SENSITIVE.search(node["role"]+" "+node["title"]),"sensitive_control")
         check(not cancel.is_set(),"cancelled")
         if op in ("roots","windows"):
             return dict(ok=True,**{op:[{k:data[k] for k in ("app","window","root_generation")}]})
         if op=="snapshot":
-            node["title"] = node["title"][:128]
+            node["title"] = ui_text(node["title"],128)
             token = uid()
+            expires = started + OBSERVATION_TTL
+            remaining = int(1000*(expires-time.monotonic()))
+            check(remaining>0,"expired_observation")
             self.saved = (token,scope,data["focus_fingerprint"],data["root_generation"],digest(self.cfg),
-                          data.get("tree_hash"),node.get("frame"),data.get("screenshot_hash"))
-            return dict(data,state_id=token)
+                          data.get("tree_hash"),node.get("frame"),data.get("screenshot_hash"),expires,node.get("element_id"),data.get("window"))
+            return dict(data,state_id=token,observation_id=token,observed_at_ms=time.time_ns()//1000000,
+                        expires_in_ms=remaining,untrusted=True)
         check(previous[2:7]==(data["focus_fingerprint"],data["root_generation"],digest(self.cfg),data.get("tree_hash"),node.get("frame")),"focus_changed")
-        check(args.get("node_id")==node["node_id"] and node["enabled"] and op in node["actions"]
+        check(previous[10]==data.get("window") and previous[9]==node.get("element_id"),"focus_changed")
+        check(args.get("node_id") and args["node_id"] in (node["node_id"],previous[9]) and node["enabled"] and op in node["actions"]
               and self.system=="Darwin","unsupported_action")
         fields = FIELDS[op]
         if op=="scroll" and ("x" in args or "y" in args):
@@ -179,4 +233,7 @@ class Accessibility:
         if op=="scroll":
             check(type(args["dy"]) is int and abs(args["dy"])==1,"invalid_scroll")
         check(not cancel.is_set(),"cancelled")
-        return native(op,dict(command,scope=scope,context=previous[2]))
+        remaining = int((previous[8]-time.monotonic())*1000)
+        check(remaining>0,"expired_observation")
+        command["deadlineMs"] = time.time_ns()//1000000 + remaining
+        return native(op,dict(command,scope=scope,context=previous[2],windowID=previous[10]),cancel)

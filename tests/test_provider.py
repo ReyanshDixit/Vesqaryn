@@ -28,7 +28,7 @@ class ProviderTests(unittest.TestCase):
         self.assertEqual(args["properties"],{"op":{"type":"string","enum":["info"]}})
         self.assertFalse(args["additionalProperties"])
         for kind, op, fields in [("browser","click",{"op","tab","observation","selector"}),
-                                 ("terminal","run",{"op","argv"}), ("note","create",{"op","name","text"})]:
+                                 ("note","create",{"op","name","text"})]:
             variant = next(v for v in variants if v["properties"]["kind"]["enum"] == [kind]
                            and v["properties"]["args"]["properties"]["op"]["enum"] == [op])
             self.assertEqual(set(variant["properties"]["args"]["required"]),fields)
@@ -74,3 +74,44 @@ class ProviderTests(unittest.TestCase):
         payload = _payload("inspect",DEFAULT,p,{"label":"untrusted"},None)
         self.assertNotIn("NVIDIA_API_KEY",json.dumps(payload))
         self.assertNotIn("response_format",payload)
+
+    def test_model_scope_and_manual_contract(self):
+        terminal = dict(PLAN[0],kind="terminal",args=dict(op="run",argv=["echo","ok"]))
+        self.assertEqual(validate([terminal],DEFAULT),[terminal],"manual terminal contract changed")
+        for step in (terminal,dict(PLAN[0],postconditions={"system":"fake"}),
+                     dict(PLAN[0],kind="desktop",args=dict(op="observe",capture=True))):
+            with self.assertRaises(ValueError,msg="model escaped allowlist"):
+                parse(json.dumps({"steps":[step]}))
+        payload = _payload("info",DEFAULT,DEFAULT["models"]["local"],None,None)
+        self.assertNotIn('"terminal"',json.dumps(payload),"manual operation advertised to model")
+
+    def test_native_plan(self):
+        from agent_decode import restricted_decode
+        profile = dict(DEFAULT["models"]["local"],native_tools=True)
+        payload = _payload("info",DEFAULT,profile,None,None)
+        self.assertNotIn("response_format",payload,"conflicting decoding modes")
+        self.assertFalse(payload["parallel_tool_calls"],"parallel proposals enabled")
+        name = payload["tool_choice"]["function"]["name"]
+        self.assertEqual(name,"vesqaryn_plan","tool not pinned")
+        fn = dict(name=name,arguments=BODY)
+        call = dict(id="call_A",type="function",function=fn)
+        msg = dict(role="assistant",content=None,tool_calls=[call])
+
+        def raw(message):
+            return json.dumps(dict(choices=[dict(message=message,finish_reason="tool_calls")])).encode()
+
+        self.assertEqual(restricted_decode(raw(msg),DEFAULT,native_tools=True),PLAN,
+                         "isolated native plan decode failed")
+        with self.assertRaisesRegex(ValueError,"outside model scope"):
+            restricted_decode(raw(msg),DEFAULT,native_tools=True,scope="browser")
+        with self.assertRaises(ValueError,msg="unexpected tool mode switch"):
+            restricted_decode(raw(msg),DEFAULT)
+        for bad in (dict(call,extra=True),dict(call,function=dict(fn,extra=True)),
+                    dict(call,function=dict(fn,name="shell")),
+                    dict(call,function=dict(fn,arguments='{"steps":[],"steps":[]}')),
+                    dict(call,function=dict(fn,arguments="x"*1048576))):
+            with self.assertRaises(ValueError,msg="invalid native tool accepted"):
+                restricted_decode(raw(dict(msg,tool_calls=[bad])),DEFAULT,native_tools=True)
+        for bad in (dict(msg,content=BODY),dict(msg,tool_calls=[call,call]),dict(msg,refusal="no")):
+            with self.assertRaises(ValueError,msg="ambiguous native tool accepted"):
+                restricted_decode(raw(bad),DEFAULT,native_tools=True)

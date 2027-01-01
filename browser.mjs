@@ -28,6 +28,7 @@ export function validate(a, endpoint) {
     let u
     try { u = new URL(a.url) } catch { throw Error('invalid URL') }
     check(!u.username && !u.password,'embedded credentials')
+    check(!/[\x00-\x20\x7f\\]/.test(a.url),'invalid URL')
   }
   if ('value' in a) check(typeof a.value === 'string' && a.value.length > 0 &&
     a.value.length <= 256 && !/[\x00-\x1f\x7f]/.test(a.value),'invalid option value')
@@ -35,8 +36,8 @@ export function validate(a, endpoint) {
     (/^#[a-zA-Z_][a-zA-Z0-9_-]{0,127}$/.test(a.selector) ||
       (/^@(0|[1-9][0-9]{0,2}):[0-9a-f]{16}$/.test(a.selector) &&
        a.selector.split(':')[1] === a.observation.slice(0,16))),'invalid or stale control')
-  if ('text' in a) check(typeof a.text === 'string' && a.text.length <= 4096,'invalid text')
-  if ('dy' in a) check(Number.isSafeInteger(a.dy) && Math.abs(a.dy) <= 5000,'invalid delta')
+  if ('text' in a) check(typeof a.text === 'string' && a.text.length <= 4096 && !/[\x00-\x08\x0b-\x1f\x7f]/.test(a.text),'invalid text')
+  if ('dy' in a) check(Number.isSafeInteger(a.dy) && a.dy!==0 && Math.abs(a.dy) <= 5000,'invalid delta')
 }
 
 async function connect(endpoint) {
@@ -138,14 +139,14 @@ function interact(action, previous) {
       return [x,y,width,height,n.checked,n.disabled,value,n.selectedIndex,n===document.activeElement]
     })
     const controls = nodes.flatMap((n,index) => {
-      if (n.matches('input[type=hidden]')) return []
+      if (restricted(n)) return []
       const [x,y,w,h] = geometry[index]
       const unique = /^[a-zA-Z_][a-zA-Z0-9_-]{0,127}$/.test(n.id) &&
         document.querySelectorAll('#'+n.id).length===1
       const role = n.getAttribute('role') || (n.matches('a[href]') ? 'link' :
         n.matches('textarea,input[type=text],input:not([type])') ? 'textbox' :
         n.matches('input[type=search]') ? 'searchbox' : n.localName)
-      return [{selector:unique ? '#'+n.id : '@'+index, kind:n.localName,type:n.type,role,
+      return [{nodeIndex:index,selector:unique ? '#'+n.id : '@'+index, kind:n.localName,type:n.type,role,
         options:n.matches('select') && !restricted(n) ?
           [...n.options].slice(0,100).map(o=>({label:o.label.slice(0,120),selected:o.selected,
             disabled:o.matches(':disabled'),value:o.value.length<=256 ? o.value : null})) : null,
@@ -171,6 +172,7 @@ function interact(action, previous) {
     : document.querySelectorAll(action.selector)
   const n = matches[0]
   if (!nodes.includes(n)) return 'target unavailable'
+  if (restricted(n)) return 'restricted field'
   if (matches.length !== 1 || n.matches(':disabled,[aria-disabled=true]')) return 'target unavailable'
   if (n.closest('[inert],[aria-hidden=true],[aria-disabled=true]') || !n.checkVisibility({
     opacityProperty:true,visibilityProperty:true})) return 'target hidden'
@@ -213,9 +215,32 @@ function interact(action, previous) {
 function safeUrl(raw) {
   try {
     const u = new URL(raw)
-    if (['http:','https:'].includes(u.protocol)) return u.origin+u.pathname
+    if (!u.username && !u.password && ['http:','https:'].includes(u.protocol)) return u.origin+u.pathname
   } catch {}
   return '[restricted]'
+}
+
+export function verifyEffect(a, before, after) {
+  const origin = new URL(before?.url ?? a.url).origin
+  check(new URL(after.url).origin===origin && after.focused,'origin or focus changed, inspect before retry')
+  if (a.op==='open') return
+  check(!after.blocked,'manual review required after action')
+  if (a.op==='navigate') {
+    check(new URL(a.url).href===after.url,'navigation unconfirmed')
+  } else if (a.op==='scroll') {
+    check((after.scrollY-before.scrollY)*a.dy>0,'scroll unconfirmed')
+  } else if (a.op==='click') {
+    check(before.html!==after.html || before.text!==after.text || before.url!==after.url ||
+      before.scrollY!==after.scrollY,'click unconfirmed, inspect before retry')
+  } else if (a.op==='fill' || a.op==='select') {
+    const ref = a.selector.split(':')[0]
+    const prior = before.controls.find(c=>c.selector===ref)
+    const current = after.controls.find(c=>c.selector===ref)
+    check(prior && current && prior.kind===current.kind && prior.type===current.type &&
+      prior.role===current.role && prior.label===current.label && current.visible &&
+      !current.disabled && after.geometry[current.nodeIndex]?.[6]===(a.op==='fill' ? a.text : a.value),
+      'input unconfirmed, inspect before retry')
+  }
 }
 
 async function run(a) {
@@ -250,21 +275,28 @@ async function run(a) {
       check(!out.exceptionDetails,'unreadable, changed or oversized page')
       return out.result.value
     }
+    let before
+    let origin = a.url ? new URL(a.url).origin : null
     const observe = async () => {
       const f = await frame()
       check(safeUrl(f.url) !== '[restricted]','only HTTP(S) pages supported')
+      const frameOrigin = new URL(f.url).origin
+      check(!origin || frameOrigin===origin,'origin changed')
       const {executionContextId:id} = await call('Page.createIsolatedWorld',{frameId:f.id,worldName:'vesqaryn'})
       const state = await evaluate(id)
-      check((await frame()).loaderId===f.loaderId,'page changed during observation')
-      const observation = digest([session,tab,window,f.loaderId,state])
+      const fresh = await frame()
+      check(fresh.id===f.id && fresh.loaderId===f.loaderId && new URL(fresh.url).origin===frameOrigin &&
+        new URL(state.url).origin===frameOrigin && safeUrl(state.url)!=='[restricted]','page changed during observation')
+      const observation = digest([session,target.browserContextId,tab,window,f.id,f.loaderId,frameOrigin,state])
       const {url,title,text,controls,scrollY,focused,regions,blocked} = state
       return {id,state,output:{session,tab,window,observation,url:safeUrl(url),
         title:title.slice(0,256),text,scrollY,focused,regions,blocked,
-        controls:controls.map(c=>c.selector.startsWith('@') ?
+        controls:controls.map(({nodeIndex,...c})=>c.selector.startsWith('@') ?
           {...c,selector:c.selector+':'+observation.slice(0,16)} : c)}}
     }
     if (a.op !== 'open') {
-      const before = await observe()
+      before = await observe()
+      origin = new URL(before.state.url).origin
       if (a.op === 'observe') return before.output
       check(a.observation === before.output.observation && before.state.focused,'stale or inactive')
       if (a.op === 'close') {
@@ -293,9 +325,15 @@ async function run(a) {
       try {
         const sample = await observe()
         if (loader && (await frame()).loaderId!==loader) continue
-        if (sample.state.ready==='complete' && last===sample.output.observation) return sample.output
+        if (sample.state.ready==='complete' && last===sample.output.observation) {
+          verifyEffect(a,before?.state,sample.state)
+          return sample.output
+        }
         last = sample.output.observation
-      } catch { last = undefined }
+      } catch (error) {
+        if (/unconfirmed|origin changed|manual review|origin or focus/.test(error.message)) throw error
+        last = undefined
+      }
     }
     throw Error('unstable observation, inspect before retry')
   } finally { close() }

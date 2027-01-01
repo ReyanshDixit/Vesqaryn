@@ -98,3 +98,52 @@ class PilotTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             append(self.j,key,self.launch,self.source)
         self.assertEqual(self.j.control(key,"stop")["state"],"stopped")
+
+    def test_window_png_scope(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from pilot import observation_args
+        from planner import validate
+        a = SimpleNamespace(app="com.apple.TextEdit",screen=True,tab=None,window_id=5)
+        with patch("pilot.sys.platform","darwin"):
+            args = observation_args(a,self.cfg,"observing")
+            step = dict(id="view",kind="desktop",args=args,after=[])
+            self.assertTrue(args["includePNG"] and args["windowID"]==5,"Missing window binding")
+            validate([step],self.cfg,scoped=True)
+            with self.assertRaises(ValueError,msg="Ordinary plans cannot request PNGs"):
+                validate([step],self.cfg)
+            for phase in ("approval","review"):
+                self.assertNotIn("includePNG",observation_args(a,self.cfg,phase),"Image returned on recheck")
+            for app in (None,"com.apple.Other"):
+                a.app = app
+                with self.assertRaises(ValueError,msg="No display or unapproved app fallback"):
+                    observation_args(a,self.cfg,"observing")
+
+    def test_image_send_is_distinct_from_observation_and_act(self):
+        from contextlib import ExitStack
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from pilot import run
+        a = SimpleNamespace(goal="Inspect editor",app="com.apple.TextEdit",desktop=True,tab=None,
+                            screen=True,until_text=None,focus_delay=0)
+        self.cfg.update(alias="vision",models={"vision":dict(model="example",vision=True,
+                        base="http://127.0.0.1:8080/v1")})
+        raw = dict(ok=True,app=a.app,windowID=42,screenRecording=True,accessibility=True,
+                   focusState={"inputAllowed":True},context="window",operations=["text"],
+                   ocr="PIN: 1234",screens=["synthetic-pixels"],screenshot_hash="hash")
+        with ExitStack() as stack:
+            for name in ("stdin","stdout"):
+                stack.enter_context(patch("pilot.sys."+name+".isatty",return_value=True))
+            stack.enter_context(patch("pilot.sys.platform","darwin"))
+            shown = stack.enter_context(patch("pilot.show"))
+            ask = stack.enter_context(patch("pilot.consent",side_effect=[True,False]))
+            infer = stack.enter_context(patch("pilot.propose"))
+            read = stack.enter_context(patch("pilot.dispatch",return_value=raw))
+            result = run(a,self.j,self.cfg)
+            self.assertEqual(result["state"],"stopped","Decline must stop the task")
+            self.assertEqual(ask.call_args.args[1],"send-image","PNG requires separate consent")
+            self.assertNotIn("synthetic-pixels",str(shown.call_args_list),"PNG escaped to terminal")
+            self.assertNotIn("1234",str(shown.call_args_list),"PIN escaped to consent preview")
+            infer.assert_not_called()
+            read.assert_called_once()
+        self.assertNotIn(b"synthetic-pixels",self.j.db.read_bytes(),"PNG persisted in journal")

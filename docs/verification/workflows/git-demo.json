@@ -1,0 +1,322 @@
+{
+  "trace_id": "f9dbe8e4c1804f208695f8b2efaa701a",
+  "base": "973333fa29eb4af7624281e4effbc792d82077fb",
+  "head": "14d34bdcb7f1f07d88a2e57440062d62820c61b5",
+  "branch": "feature/fix-total",
+  "commands": [
+    {
+      "cwd": "main",
+      "argv": [
+        "git",
+        "--version"
+      ],
+      "expected": 0,
+      "observed": 0
+    },
+    {
+      "cwd": "main",
+      "argv": [
+        "cc",
+        "--version"
+      ],
+      "expected": 0,
+      "observed": 0
+    },
+    {
+      "cwd": "main",
+      "argv": [
+        "git",
+        "init",
+        "--template=",
+        "--initial-branch=main"
+      ],
+      "expected": 0,
+      "observed": 0
+    },
+    {
+      "cwd": "main",
+      "argv": [
+        "git",
+        "add",
+        "--",
+        "total.c",
+        "test.c"
+      ],
+      "expected": 0,
+      "observed": 0
+    },
+    {
+      "cwd": "main",
+      "argv": [
+        "git",
+        "commit",
+        "-m",
+        "Reproduce incorrect addition"
+      ],
+      "expected": 0,
+      "observed": 0
+    },
+    {
+      "cwd": "main",
+      "argv": [
+        "git",
+        "rev-parse",
+        "HEAD"
+      ],
+      "expected": 0,
+      "observed": 0
+    },
+    {
+      "cwd": "main",
+      "argv": [
+        "git",
+        "worktree",
+        "add",
+        "-b",
+        "feature/fix-total",
+        "../review",
+        "973333fa29eb4af7624281e4effbc792d82077fb"
+      ],
+      "expected": 0,
+      "observed": 0
+    },
+    {
+      "cwd": "review",
+      "argv": [
+        "git",
+        "branch",
+        "--show-current"
+      ],
+      "expected": 0,
+      "observed": 0
+    },
+    {
+      "cwd": "review",
+      "argv": [
+        "git",
+        "rev-parse",
+        "HEAD"
+      ],
+      "expected": 0,
+      "observed": 0
+    },
+    {
+      "cwd": "review",
+      "argv": [
+        "cc",
+        "-std=c11",
+        "-Wall",
+        "-Wextra",
+        "-Wconversion",
+        "-Werror",
+        "-fsyntax-only",
+        "total.c",
+        "test.c"
+      ],
+      "expected": 0,
+      "observed": 0
+    },
+    {
+      "cwd": "review",
+      "argv": [
+        "cc",
+        "-std=c11",
+        "-Wall",
+        "-Wextra",
+        "-Wconversion",
+        "-Werror",
+        "total.c",
+        "test.c",
+        "-o",
+        "../red"
+      ],
+      "expected": 0,
+      "observed": 0
+    },
+    {
+      "cwd": "review",
+      "argv": [
+        "red"
+      ],
+      "expected": 11,
+      "observed": 11
+    },
+    {
+      "cwd": "review",
+      "argv": [
+        "cc",
+        "-std=c11",
+        "-Wall",
+        "-Wextra",
+        "-Wconversion",
+        "-Werror",
+        "-fsyntax-only",
+        "total.c",
+        "test.c"
+      ],
+      "expected": 0,
+      "observed": 0
+    },
+    {
+      "cwd": "review",
+      "argv": [
+        "cc",
+        "-std=c11",
+        "-Wall",
+        "-Wextra",
+        "-Wconversion",
+        "-Werror",
+        "total.c",
+        "test.c",
+        "-o",
+        "../green"
+      ],
+      "expected": 0,
+      "observed": 0
+    },
+    {
+      "cwd": "review",
+      "argv": [
+        "green"
+      ],
+      "expected": 0,
+      "observed": 0
+    },
+    {
+      "cwd": "review",
+      "argv": [
+        "git",
+        "diff",
+        "--check"
+      ],
+      "expected": 0,
+      "observed": 0
+    },
+    {
+      "cwd": "review",
+      "argv": [
+        "git",
+        "status",
+        "--porcelain"
+      ],
+      "expected": 0,
+      "observed": 0
+    },
+    {
+      "cwd": "review",
+      "argv": [
+        "git",
+        "diff",
+        "--no-ext-diff",
+        "--",
+        "total.c"
+      ],
+      "expected": 0,
+      "observed": 0
+    },
+    {
+      "cwd": "review",
+      "argv": [
+        "git",
+        "commit",
+        "-m",
+        "Add operands in total",
+        "--",
+        "total.c"
+      ],
+      "expected": 0,
+      "observed": 0
+    },
+    {
+      "cwd": "review",
+      "argv": [
+        "git",
+        "rev-parse",
+        "HEAD"
+      ],
+      "expected": 0,
+      "observed": 0
+    },
+    {
+      "cwd": "review",
+      "argv": [
+        "git",
+        "rev-parse",
+        "HEAD^"
+      ],
+      "expected": 0,
+      "observed": 0
+    },
+    {
+      "cwd": "review",
+      "argv": [
+        "git",
+        "diff",
+        "973333fa29eb4af7624281e4effbc792d82077fb",
+        "14d34bdcb7f1f07d88a2e57440062d62820c61b5"
+      ],
+      "expected": 0,
+      "observed": 0
+    },
+    {
+      "cwd": "review",
+      "argv": [
+        "git",
+        "status",
+        "--porcelain"
+      ],
+      "expected": 0,
+      "observed": 0
+    },
+    {
+      "cwd": "main",
+      "argv": [
+        "git",
+        "remote"
+      ],
+      "expected": 0,
+      "observed": 0
+    },
+    {
+      "cwd": "main",
+      "argv": [
+        "git",
+        "worktree",
+        "remove",
+        "../review"
+      ],
+      "expected": 0,
+      "observed": 0
+    },
+    {
+      "cwd": "main",
+      "argv": [
+        "git",
+        "rev-parse",
+        "HEAD"
+      ],
+      "expected": 0,
+      "observed": 0
+    },
+    {
+      "cwd": "main",
+      "argv": [
+        "git",
+        "status",
+        "--porcelain"
+      ],
+      "expected": 0,
+      "observed": 0
+    }
+  ],
+  "versions": {
+    "git": "git version 2.56.1",
+    "compiler": "cc (Debian 14.2.0-19) 14.2.0"
+  },
+  "diff": "diff --git a/total.c b/total.c\nindex 0a6f28e..6f8e959 100644\n--- a/total.c\n+++ b/total.c\n@@ -1 +1 @@\n-int total(int a, int b) { return a - b; }\n+int total(int a, int b) { return a + b; }\n",
+  "diff_sha256": "521dec3070a5d4046ebda87bec438c8071888380b14cd81c38bc2ba962ca4d99",
+  "diagnosis": "total(2,3) failed the expected sum check (exit 11)",
+  "cleaned": true,
+  "remote_write": false,
+  "state": "local_diff_for_review"
+}

@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { spawn } from 'node:child_process'
-import { validate } from '../browser.mjs'
+import { validate, verifyEffect } from '../browser.mjs'
 
 const ep = 'http://127.0.0.1:9222'
 test('explicit loopback and strict field schema',()=>{
@@ -27,6 +27,24 @@ test('control references bind to one observation',()=>{
     assert.throws(()=>validate({...action,selector:'@'+index+':'+'b'.repeat(16)},ep))
 })
 
+test('fresh input confirmation binds origin, focused control and final value',()=>{
+  const field = {nodeIndex:0,selector:'#q',kind:'input',type:'search',role:'searchbox',label:'Find',visible:true}
+  const before = {url:'http://127.0.0.1:1234/',focused:true,controls:[field],geometry:[[]],scrollY:0}
+  const after = {...before,geometry:[[0,0,1,1,false,false,'result']]}
+  const action = {op:'fill',selector:'#q',text:'result'}
+  assert.doesNotThrow(()=>verifyEffect(action,before,after),'exact result must verify')
+  for (const change of [{url:'http://127.0.0.1:1235/'},{focused:false},{blocked:'permission'},
+      {controls:[]},{controls:[{...field,label:'replacement'}]},{geometry:before.geometry}]) {
+    assert.throws(()=>verifyEffect(action,before,{...after,...change}),/origin|manual review|unconfirmed/,
+      'unrelated or reverted result must not verify')
+  }
+  assert.throws(()=>verifyEffect({op:'click'},before,before),/unconfirmed/,'unchanged click must not succeed')
+  assert.throws(()=>verifyEffect({op:'scroll',dy:1},before,{...before,scrollY:-1}),/unconfirmed/,
+    'scroll must move in requested direction')
+  assert.throws(()=>verifyEffect({op:'navigate',url:before.url+'other'},before,before),/unconfirmed/,
+    'wrong path cannot verify navigation')
+})
+
 function invoke(a) {
   return new Promise((resolve,reject)=>{
     const c = spawn(process.execPath,['browser.mjs'])
@@ -45,6 +63,7 @@ test('dedicated live Chrome round trip',{skip:!process.env.VESQ_TEST_CDP},async 
       <button id="go" onclick="this.innerText=document.querySelector('#q').value">Go</button>
       <button aria-label="Next record" onclick="this.innerText='Moved'">Next</button>
       <button>Purchase</button><input placeholder="Filter">
+      <button id="noop">No change</button><input id="revert" oninput="setTimeout(()=>this.value='',10)">
       <div style="height:3000px"></div>`)
   })
   await new Promise((ok,no)=>server.on('error',no).listen(0,'127.0.0.1',ok))
@@ -55,7 +74,13 @@ test('dedicated live Chrome round trip',{skip:!process.env.VESQ_TEST_CDP},async 
   const act = (op,args={})=>invoke({op,tab,observation:current.observation,...args})
   assert.ok((await invoke({op:'tabs'})).tabs.some(x=>x.tab===tab))
   current = await invoke({op:'observe',tab})
+  assert.ok(!current.controls.some(c=>c.selector==='#pw'),'Protected inputs must not be offered as targets')
   await assert.rejects(act('fill',{selector:'#pw',text:'x'}),/restricted field/)
+  await assert.rejects(act('click',{selector:'#noop'}),/click unconfirmed/,'No visible effect requires manual inspection')
+  current = await invoke({op:'observe',tab})
+  await assert.rejects(act('fill',{selector:'#revert',text:'temporary'}),/input unconfirmed/,'Async revert must fail verification')
+  current = await invoke({op:'observe',tab})
+  await assert.rejects(act('navigate',{url:'http://127.0.0.1:1/different'}),/origin changed/,'Port change requires new tab')
   current = await act('fill',{selector:'#q',text:'Success'})
   const old = current.observation
   current = await act('click',{selector:'#go'})

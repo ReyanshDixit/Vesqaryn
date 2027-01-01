@@ -17,7 +17,7 @@ from target import dispatch
 
 LIMIT = 262144
 TOOLS = {"browser", "desktop", "terminal"}
-READ = {"roots", "windows", "snapshot", "state", "preflight"}
+READ = {"roots", "windows", "find", "snapshot", "state", "preflight"}
 
 
 def decode(raw):
@@ -140,6 +140,14 @@ class TargetService:
             if path == "/session/heartbeat":
                 s["heartbeat"] = time.monotonic()
                 return dict(epoch=s["epoch"])
+            if path == "/session/stop":
+                self.pending.pop(sid,None)
+                s["epoch"] += 1
+                s["state"] = None
+                for owner,signal in self.running.values():
+                    if owner==sid:
+                        signal.set()
+                return dict(stopped=True,epoch=s["epoch"])
             if path == "/session/cleanup":
                 require(not s.get("tab") or s.get("blocked"),"approve browser close first")
                 self.drop(sid)
@@ -181,10 +189,11 @@ class TargetService:
                 else:
                     require(s.get("tab") and s["tab"] == args["tab"])
                     if op != "state":
-                        require(s["state"] and args["observation"] == s["state"],"stale observation")
+                        require(s["state"] and args["observation"] == s["state"] and
+                                time.monotonic()<s.get("valid_until",0),"stale observation")
                 validate([dict(id=step,kind=kind,args=dict(args,op="observe" if op=="state" else op),after=[])],self.cfg)
             else:
-                require(op in {"roots","windows","snapshot","preflight","press","move","click","set_value","focus","select","scroll","drag","key","type_text"})
+                require(op in {"roots","windows","find","snapshot","preflight","press","move","click","set_value","focus","select","scroll","drag","key","type_text"})
                 if op not in READ:
                     require(s["state"] and args.get("state_id")==s["state"],"stale observation")
             if op not in READ:
@@ -234,6 +243,9 @@ class TargetService:
             data = dict(ok=False,error="controller failure")
         with self.lock:
             lost = cancel.is_set() or sid not in self.sessions
+            if not lost and kind=="browser" and data.get("ok") and op!="open":
+                if data.get("session")!=s.get("browser_id") or data.get("tab")!=s.get("tab"):
+                    data = dict(ok=False,error="browser_identity_changed")
             finished = data.get("ok") is True or (kind=="terminal" and type(data.get("return_code")) is int)
             status = "completed" if finished and not lost else "failed" if op in READ else "uncertain"
             if status=="uncertain":
@@ -241,6 +253,8 @@ class TargetService:
             if status=="completed":
                 if kind=="browser":
                     s["tab"] = None if op=="close" else data.get("tab")
+                    s["browser_id"] = data.get("session")
+                    s["valid_until"] = time.monotonic()+30
                     s["state"] = data.get("observation")
                 if kind=="desktop":
                     s["state"] = data.get("state_id")

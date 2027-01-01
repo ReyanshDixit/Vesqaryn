@@ -1,5 +1,21 @@
 # Acceptance matrix · NO-GO
 
+[Scoped observation](perception/README.md) has synthetic geometry and policy coverage. Unlocked desktop and remote vision remain blocked.
+
+## Combined five-layer candidate · 2027-01-01
+
+The integration branch combines scoped perception, desktop input, native voice/permissions, bounded model runtime and scoped MCP/workspace/repository workflows. Both source branches' independent hosted checks passed; [combined Linux check results](verification/workflows/integration.json) are separate evidence.
+
+| Layer | Implemented and tested paths | Remaining qualification |
+|---|---|---|
+| 1 Scope and perception | Scoped AX/geometry, local Vision, minimized evidence and explicit image sharing | Physical unlocked OCR, Retina/mixed-DPI, protected target and stale observation transitions |
+| 2 Control | Scoped native launch/input, one-action review, verified browser fixtures and cancellation | Physical typing/readback, live focus change and takeover, hardware coverage |
+| 3 Voice/onboarding | First-use permission guidance, local speech logic, speech/geometry native suites | Physical mic RMS/transcript and cleanup, revoke/deny on hardware, signing/notarization |
+| 4 Model runtime | Strict schema, bounded replanning, endpoint/token/cost guards and journal | Authenticated NVIDIA completion plus verified task; no unapproved paid calls |
+| 5 Tools/workflows | Scoped MCP local JSON/SSE, fixture Git repair, workspace grants | External OAuth, authorized GitHub account read, Docker stdio lifecycle and model-driven repo task |
+
+Production remains **NO-GO**. The scripted repository exercise is not an autonomous model-driven GitHub workflow. No personal accounts, screenshots, audio, credentials or paid provider calls are included. Run the hardware acceptance procedure from [the local qualification guide](extensions.md#local-qualification).
+
 ## Target controller update
 
 [Decision, commands and release evidence](controllers/README.md) supersede the earlier terminal, browser and transport rows for the scoped cases exercised in [Linux job 163322841667](controllers/hosted.txt). Docker persistence, async polling, nested browser reads, selection and loopback TLS are live-verified on the hosted fixtures. Desktop policy is mock-verified. Unlocked desktop, physical audio, Keychain and live provider qualification remain blocked. The controller service is opt-in.
@@ -47,7 +63,7 @@ The baseline is the immutable [NOCA source and issue review](reference.md). Each
 |2 [Provider routing][arch]|[Planner](../planner.py), compatible HTTP server|[test_live_model](../tests/test_channel.py) must execute one host-only plan on each provider. Reject malformed plans and hallucinated success|Partial. Local connection blocked, no paid provider tested. No managed gateway or separate safety service|
 |2 [Direct control][arch]|[Lite](../v.py)|Run lite system with info. Match local machine type in evidence|Verified on x86_64. No remote Lite API|
 |2 [Controller protocol][controllers]|[Private child](../channel.py), socketpair|[test_negative_wire and test_child](../tests/test_channel.py) reject bad token/version, run discovery and deny nested scope|Partial. One-shot v1 local channel, no HTTPS daemon, remote lifecycle or persistent sandbox|
-|2 [Skills and MCP][agent]|[Extensions](../extensions.py)|[Scope and echo tests](../tests/test_extensions.py) require tool allowlist, exact arguments and observed echo|Partial. Live echo skipped. No SSE or dynamic skill packages|
+|2 [Skills and MCP][agent]|[Extensions](../extensions.py)|[Scope and echo tests](../tests/test_extensions.py) require tool allowlist, exact arguments and observed echo|[Live loopback JSON and single-event SSE](../tests/test_mcp_transport.py). External servers, Docker stdio and OAuth flows blocked. No dynamic packages|
 |2 [Terminal][guard]|[Docker runner](../extensions.py), digest-pinned Linux image|[Process and boundary tests](../tests/test_extensions.py) check exit, streams, timeout, cancellation, allowed write, traversal and symlink rejection|Partial. Stream tests passed. Container boundary skipped. No host fallback or shared shell|
 |3 [Intel target][mac]|[Build](../native/build.sh), Swift and Apple frameworks|[Native tests](../native/test.sh) require both Mach-O x86_64 binaries and valid plist|Verified compilation on one machine. No installer validation|
 |3 [Desktop][controllers]|[Swift](../native/Desktop.swift), Aqua|[Negative checks](checks.txt) refuse missing context, invalid op and malformed input. Repeat locked, unlocked and after revocation|Partial. inactive_or_locked observed, no intentional lock transition tested|
