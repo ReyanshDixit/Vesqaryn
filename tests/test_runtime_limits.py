@@ -40,7 +40,7 @@ class Limits(unittest.TestCase):
             budget.reserve({},self.payload)
 
     def test_exclusive_and_rolling_quota(self):
-        with tempfile.TemporaryDirectory() as root, patch.dict(os.environ,VESQ_HOME=root):
+        with tempfile.TemporaryDirectory() as root, patch.dict(os.environ,VESQ_HOME=os.path.join(root,"private")):
             def enter():
                 return gate(self.cfg,{},self.payload)
             with enter():
@@ -63,3 +63,41 @@ class Limits(unittest.TestCase):
             resolve(cfg,"planner")
         body = _payload("read",cfg,cfg["models"]["local"],{"scope":"browser"},None)
         self.assertNotIn("hidden_editor",json.dumps(body),"browser plan leaked app aliases")
+
+    def test_checkpoint_binds_task_and_attempt(self):
+        from journal import Journal
+        from pilot import start_session, append
+        from pathlib import Path
+
+        @bounded
+        def plan(self):
+            key = start_session(journal,"test")
+            budget = active.get()
+            self.assertEqual(budget.id,key,"inference must correlate to task")
+            budget.reserve({},self.payload)
+            append(journal,key,dict(kind="system",args=dict(op="info")),{"text":"untrusted"})
+            with journal.tx() as db:
+                row = journal.get(db,key)
+            self.assertEqual(row["budget"]["attempts_left"],0,"checkpoint lost reservation")
+            self.assertNotIn("untrusted",json.dumps(row),"raw observation retained")
+        with tempfile.TemporaryDirectory() as root:
+            journal = Journal(Path(root)/"store",self.cfg)
+            plan(self)
+
+    def test_retry_is_observation_only(self):
+        from live import Turn
+        from contextlib import nullcontext
+        from types import SimpleNamespace
+        journal = SimpleNamespace(cfg=self.cfg,exclusive=nullcontext)
+        turn = Turn(journal,lambda *args:None,delay=0)
+        with patch("live.dispatch",side_effect=TimeoutError) as dispatch, patch.object(turn,"guard") as guard:
+            with self.assertRaises(TimeoutError):
+                turn.observe("browser","tab")
+            self.assertEqual(dispatch.call_count,3,"observation retry count exceeded")
+            self.assertTrue(all(c.args[0]["args"]["op"]=="observe" for c in dispatch.call_args_list),
+                            "retry reached a mutation")
+            self.assertIn(unittest.mock.call(.4),guard.call_args_list,"second backoff missing")
+            dispatch.reset_mock()
+            with self.assertRaises(TimeoutError):
+                turn.observe("browser","tab",False)
+            self.assertEqual(dispatch.call_count,1,"post-action uncertainty must not trigger retry")

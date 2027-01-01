@@ -1,7 +1,7 @@
 """Interactive one-step planner. Live observations are never authority."""
 from concurrent.futures import ThreadPoolExecutor, wait
 import json
-from runtime_limits import bounded
+from runtime_limits import active, bounded
 import sys
 import threading
 import time
@@ -122,6 +122,8 @@ def start_session(j,goal):
     t = dict(id=uid(),revision=uid(),state="observing",interactive=True,plan=[],goal=goal,done=[],
              history=[],active={},approval=None,evidence={})
     with j.tx() as c:
+        if active.get():
+            active.get().id = t["id"]
         j.save(c,t,"session_started")
     return t["id"]
 
@@ -141,7 +143,13 @@ def append(j,key,step,source):
         t["plan"] = validate(t["plan"]+[step],j.cfg)
         t["state"]="ready"
         t.setdefault("sources",{})[step["id"]] = digest(source)
-        j.save(c,t,"proposed",source=digest(source),step=step["id"])
+        budget = active.get()
+        if budget:
+            budget.remaining()
+            require(budget.id == key,"inference session mismatch")
+            t["budget"] = dict(attempts_left=budget.attempts,tokens_left=budget.tokens,
+                               microusd_left=budget.money,calls=budget.calls)
+        j.save(c,t,"proposed",source=digest(source),step=step["id"],budget=t.get("budget"))
 
 
 def verify(j,key,after,finished):
@@ -167,6 +175,10 @@ def run(a,j,cfg):
     require(clean(a.goal)==a.goal,"remove sensitive content from goal")
     observation_args(a,cfg,"observing")
     _,p = resolve(cfg,"vision" if a.screen else "planner")
+    if p.get("key_env"):
+        import os
+        secret = os.getenv(p["key_env"],"").strip()
+        require(not secret or secret not in a.goal,"credential in goal")
     require(not a.screen or a.desktop and p.get("vision") is True,"enable desktop vision first")
     show(provider=p["base"],model=p["model"],screen=a.screen,tab=a.tab,app=a.app,
          scope="Read the selected target, propose one action at a time and check each result")
