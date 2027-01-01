@@ -1,0 +1,99 @@
+{
+  "base": "55ee51b60484dc169e27a48d7608de5b2f57c641",
+  "command": "sh check.sh",
+  "baseline": {
+    "environment": [
+      "Python 3.12.16",
+      "v24.24.0",
+      "Linux x86_64"
+    ],
+    "suite": [
+      "Ran 95 tests in 6.182s",
+      "OK (skipped=15)",
+      "\u2139 tests 6",
+      "\u2139 pass 3",
+      "\u2139 fail 0",
+      "\u2139 skipped 3"
+    ],
+    "benchmarks": [
+      {
+        "case": "cold_cli_doctor",
+        "n": 25,
+        "p50_ms": 85.14,
+        "p95_ms": 121.93,
+        "parent_cpu_s": 0.012,
+        "parent_maxrss": 18048
+      },
+      {
+        "case": "warm_create_and_run_system_info",
+        "n": 25,
+        "p50_ms": 1.44,
+        "p95_ms": 2.33,
+        "parent_cpu_s": 0.048,
+        "parent_maxrss": 19328
+      }
+    ]
+  },
+  "candidate": {
+    "environment": [
+      "Python 3.12.16",
+      "v24.24.0",
+      "Linux x86_64"
+    ],
+    "suite": [
+      "Ran 112 tests in 8.376s",
+      "OK (skipped=15)",
+      "\u2139 tests 6",
+      "\u2139 pass 3",
+      "\u2139 fail 0",
+      "\u2139 skipped 3"
+    ],
+    "benchmarks": [
+      {
+        "case": "cold_cli_doctor",
+        "n": 25,
+        "p50_ms": 117.39,
+        "p95_ms": 170.18,
+        "parent_cpu_s": 0.017,
+        "parent_maxrss": 18048
+      },
+      {
+        "case": "warm_create_and_run_system_info",
+        "n": 25,
+        "p50_ms": 2.13,
+        "p95_ms": 8.18,
+        "parent_cpu_s": 0.081,
+        "parent_maxrss": 19328
+      }
+    ]
+  },
+  "checks": [
+    "test_credential_refusal_and_cancel (test_mcp_transport.Protocol.test_credential_refusal_and_cancel)",
+    "test_discover_and_call (test_mcp_transport.Protocol.test_discover_and_call)",
+    "test_invalid_before_call (test_mcp_transport.Protocol.test_invalid_before_call)",
+    "test_journal_approval_review_no_replay (test_mcp_transport.Protocol.test_journal_approval_review_no_replay)",
+    "test_malformed (test_mcp_transport.Protocol.test_malformed)",
+    "test_private_strings (test_mcp_transport.Protocol.test_private_strings)",
+    "test_real_pipe_framing (test_mcp_transport.Protocol.test_real_pipe_framing)",
+    "test_tls_bearer_scope_and_revocation (test_mcp_transport.Protocol.test_tls_bearer_scope_and_revocation)",
+    "test_credential_patterns (test_release_policy.ReleasePolicy.test_credential_patterns)",
+    "test_runtime_dependencies (test_release_policy.ReleasePolicy.test_runtime_dependencies)",
+    "test_metadata_only (test_repo_review.RepositoryTests.test_metadata_only)",
+    "test_real_disposable_git_worktree (test_repo_review.RepositoryTests.test_real_disposable_git_worktree)",
+    "test_repository_scope_preflight (test_repo_review.RepositoryTests.test_repository_scope_preflight)",
+    "test_destination_and_unique_scope (test_workspace_io.CredentialIsolation.test_destination_and_unique_scope)",
+    "test_cancel_stale_and_links (test_workspace_io.Workspace.test_cancel_stale_and_links)",
+    "test_path_property (test_workspace_io.Workspace.test_path_property)",
+    "test_review_and_readback (test_workspace_io.Workspace.test_review_and_readback)"
+  ],
+  "blocked": [
+    "macOS TCC and physical input",
+    "local Chromium executable missing",
+    "Docker stdio",
+    "external OAuth",
+    "real provider",
+    "live GitHub reader"
+  ],
+  "demo": "python3 v.py repo demo",
+  "receipt": "git-demo.json"
+}

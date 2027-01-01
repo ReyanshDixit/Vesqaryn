@@ -64,11 +64,23 @@ class Protocol(unittest.TestCase):
 
     @unittest.skipUnless(os.getenv("VESQ_TEST_MODEL"),"requires operator-selected live model")
     def test_live_model(self):
-        cfg = settings()
+        cfg = dict(settings(),steps=1,workers=1,apps={},skills={},mcp={})
+        cfg["seconds"] = min(60,cfg["seconds"])
+        cfg["tokens"] = min(1024,cfg["tokens"])
+        from model_router import resolve
+        self.assertTrue(resolve(cfg,"probe")==resolve(cfg,"planner"),"probe/planner routes differ")
         from planner import probe
         self.assertEqual(probe(cfg)["status"],"connected")
         plan = propose("Report host system info with only one system info step",cfg)
-        self.assertEqual([s["kind"] for s in plan],["system"])
+        self.assertTrue(len(plan)==1 and plan[0]["kind"]=="system" and plan[0]["args"]=={"op":"info"}
+                        and set(plan[0])=={"kind","id","args","after"},"unexpected provider task")
         with tempfile.TemporaryDirectory() as path:
             j = Journal(Path(path)/"store",cfg)
-            self.assertEqual(j.run(j.create(plan)["id"])["state"],"completed")
+            result = j.run(j.create(plan)["id"])
+            self.assertEqual(result["state"],"completed","model task not completed")
+            evidence = next(iter(result["evidence"].values()))
+            import platform
+            self.assertTrue(evidence["result"]["system"]==platform.system()
+                            and evidence["result"]["machine"]==platform.machine(),"host evidence mismatch")
+            print(json.dumps(dict(trace_id=result["id"],revision=result["revision"],
+                                  receipt=evidence["receipt"],state=result["state"])))

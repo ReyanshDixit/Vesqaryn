@@ -146,3 +146,36 @@ class Protocol(unittest.TestCase):
         with self.assertRaises(ValueError,msg="query data entered preview"):
             preview(dict(self.alias,url=self.alias["url"]+"?credential=x"))
         self.assertFalse(self.server.calls,"policy validation contacted endpoint")
+
+    def test_tls_bearer_scope_and_revocation(self):
+        import secrets
+        import ssl
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        self.server.shutdown()
+        with TemporaryDirectory() as root:
+            cert,key,conf = [Path(root)/n for n in ("cert.pem","key.pem","local.cnf")]
+            conf.write_text("[req]\nprompt=no\ndistinguished_name=dn\nx509_extensions=ext\n"
+                            "[dn]\nCN=localhost\n[ext]\nsubjectAltName=IP:127.0.0.1\n"
+                            "basicConstraints=critical,CA:FALSE\nsubjectKeyIdentifier=hash\n"
+                            "authorityKeyIdentifier=keyid:always\n")
+            subprocess.run(["openssl","req","-newkey","rsa:2048","-nodes","-x509","-config",str(conf),
+                            "-days","1","-keyout",str(key),"-out",str(cert)],
+                           check=True,capture_output=True,timeout=30)
+            context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            context.load_cert_chain(cert,key)
+            self.server.socket = context.wrap_socket(self.server.socket,server_side=True)
+            threading.Thread(target=self.server.serve_forever,args=(.02,),daemon=True).start()
+            endpoint = self.alias["url"].replace("http:","https:")
+            self.alias.update(url=endpoint,token_url=endpoint,token_env="MCP_FIXTURE")
+            token = secrets.token_urlsafe(24)
+            with patch.dict(os.environ,SSL_CERT_FILE=str(cert),MCP_FIXTURE=token):
+                data = self.use(op="call",tool="echo",arguments={"message":"approved"})
+                self.assertTrue(data["ok"],"authenticated TLS fixture failed")
+                self.assertTrue(len(self.server.calls)==5 and all(v=="Bearer "+token for _,v in self.server.calls),
+                                "bearer missing or wrong scope")
+                self.assertFalse(token in json.dumps(data),"credential reflected in result")
+                del os.environ["MCP_FIXTURE"]
+                self.assertFalse(self.use(op="list")["ok"],"revoked credential accepted")
+                self.assertEqual(len(self.server.calls),5,"network used after revocation")
